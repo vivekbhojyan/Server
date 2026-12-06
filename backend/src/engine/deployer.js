@@ -49,12 +49,20 @@ function getDirectorySizeMb(dirPath) {
   return totalBytes / (1024 * 1024);
 }
 
+function resolveExecutable(cmd) {
+  if (process.platform === 'win32' && ['npm', 'npx', 'pnpm', 'yarn', 'pm2'].includes(cmd)) {
+    return `${cmd}.cmd`;
+  }
+  return cmd;
+}
+
 function runSafeCommand({ cmd, args = [], cwd, env, timeoutMs, onLog, secretValues = [] }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, {
+    const resolvedBin = resolveExecutable(cmd);
+    const child = spawn(resolvedBin, args, {
       cwd,
       env,
-      shell: process.platform === 'win32',
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

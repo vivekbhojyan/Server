@@ -12,6 +12,7 @@ const deploymentRoutes = require('./routes/deployments');
 const systemRoutes = require('./routes/system');
 
 async function bootstrap() {
+  config.validateRequiredConfig();
   assertNotRunningAsRoot();
   await store.init();
   syncCloudflareTunnelConfig();

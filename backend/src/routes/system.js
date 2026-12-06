@@ -5,8 +5,9 @@ const config = require('../config');
 const store = require('../db/store');
 const processManager = require('../engine/processManager');
 const { getDirectorySizeMb } = require('../engine/deployer');
-const { syncCloudflareTunnelConfig } = require('../proxy/reverseProxy');
+const { syncCloudflareTunnelConfig, validateTunnelSetup } = require('../proxy/reverseProxy');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { validateGitHubRepoUrl } = require('../utils/security');
 
 const router = express.Router();
 
@@ -48,6 +49,7 @@ router.get('/system/metrics', requireAuth, async (req, res) => {
     },
     database: store.getSyncStatus(),
     tunnelConfigYaml: syncCloudflareTunnelConfig(),
+    tunnelStatus: validateTunnelSetup(),
   });
 });
 
@@ -68,10 +70,13 @@ router.get('/admin/overview', requireAuth, requireAdmin, (req, res) => {
 
 router.post('/admin/approved-repos', requireAuth, requireAdmin, (req, res) => {
   const { repoUrl, note = '' } = req.body || {};
-  if (!repoUrl) return res.status(400).json({ error: 'repoUrl is required.' });
+  const check = validateGitHubRepoUrl(repoUrl);
+  if (!check.valid) {
+    return res.status(400).json({ error: check.error });
+  }
   const entry = store.addApprovedRepo({
     id: crypto.randomUUID(),
-    repoUrl: String(repoUrl).trim(),
+    repoUrl: check.displayUrl,
     note: String(note).trim(),
     addedBy: req.user.email,
     createdAt: new Date().toISOString(),

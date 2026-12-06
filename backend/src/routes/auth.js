@@ -6,6 +6,48 @@ const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
+router.get('/setup-status', (req, res) => {
+  res.json({ adminInitialized: store.hasAdmin() });
+});
+
+router.post('/setup-admin', async (req, res) => {
+  try {
+    if (store.hasAdmin()) {
+      return res.status(403).json({ error: 'Administrator account is already initialized.' });
+    }
+    const { name, email, password } = req.body || {};
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required.' });
+    }
+    if (String(password).length < 8) {
+      return res.status(400).json({ error: 'Administrator password must be at least 8 characters.' });
+    }
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (store.findUserByEmail(normalizedEmail)) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+
+    const passwordHash = await hashPassword(password);
+    const admin = {
+      id: crypto.randomUUID(),
+      name: String(name).trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role: 'admin',
+      githubUsername: '',
+      createdAt: new Date().toISOString(),
+    };
+    store.saveUser(admin);
+    store.addAuditLog(admin.id, 'admin.setup', { email: admin.email });
+
+    const token = signToken(admin);
+    const { passwordHash: _, ...safeUser } = admin;
+    res.status(201).json({ token, user: safeUser });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/register', async (req, res) => {
   try {
     const { name, email, password } = req.body || {};

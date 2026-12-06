@@ -50,8 +50,18 @@ class ProcessManager {
   async stopProject(projectId, slug) {
     const existing = this.processes.get(projectId);
     if (existing && existing.child) {
+      const child = existing.child;
       try {
-        existing.child.kill('SIGTERM');
+        child.kill('SIGTERM');
+        setTimeout(() => {
+          if (!child.killed) {
+            try {
+              child.kill('SIGKILL');
+            } catch {
+              // ignore
+            }
+          }
+        }, 3000).unref();
       } catch {
         // ignore
       }

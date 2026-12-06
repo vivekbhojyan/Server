@@ -145,9 +145,22 @@ function isRepoAllowed(repoUrl, approvedRepos = []) {
     ...config.allowedRepoPrefixes,
     ...approvedRepos.map((r) => r.repoUrl),
   ];
-  return allowedList.some((prefix) => {
-    const p = String(prefix || '').toLowerCase().replace(/\.git$/, '').replace(/\/$/, '');
-    return p && (normalized === p || normalized.startsWith(p + '/') || normalized.startsWith(p));
+  if (allowedList.length === 0) {
+    return false;
+  }
+  return allowedList.some((entry) => {
+    const raw = String(entry || '').trim().toLowerCase().replace(/\.git$/, '');
+    if (!raw) return false;
+    // Reject overly broad root prefix like "https://github.com/" (must include at least an owner)
+    if (raw === 'https://github.com' || raw === 'https://github.com/') {
+      return false;
+    }
+    // If entry ends with '/', treat as owner/org prefix (e.g. https://github.com/myorg/)
+    if (raw.endsWith('/')) {
+      return normalized.startsWith(raw);
+    }
+    // Exact repo match (e.g. https://github.com/myorg/myrepo)
+    return normalized === raw;
   });
 }
 

@@ -89,21 +89,38 @@ class HybridStore {
   }
 
   async _seedDefaultAdmin() {
-    if (this.state.users.length === 0) {
-      const adminPasswordHash = await hashPassword('admin1234');
-      const admin = {
-        id: crypto.randomUUID(),
-        name: 'Platform Admin',
-        email: config.adminEmail,
-        passwordHash: adminPasswordHash,
-        role: 'admin',
-        githubUsername: '',
-        createdAt: new Date().toISOString(),
-      };
-      this.state.users.push(admin);
-      this._persistLocal();
-      this._enqueueSync('users', 'upsert', admin);
+    const existingAdmin = this.state.users.find((u) => u.role === 'admin');
+    if (existingAdmin) {
+      return;
     }
+
+    const initialPassword = config.adminInitialPassword;
+    if (!initialPassword || initialPassword.length < 8) {
+      console.warn(
+        '[AUTH] No administrator account exists yet and ADMIN_INITIAL_PASSWORD is not set (>= 8 chars). ' +
+          'Initialize the first admin via POST /api/auth/setup-admin or set ADMIN_INITIAL_PASSWORD in backend/.env.'
+      );
+      return;
+    }
+
+    const adminPasswordHash = await hashPassword(initialPassword);
+    const admin = {
+      id: crypto.randomUUID(),
+      name: 'Platform Admin',
+      email: String(config.adminEmail).trim().toLowerCase(),
+      passwordHash: adminPasswordHash,
+      role: 'admin',
+      githubUsername: '',
+      createdAt: new Date().toISOString(),
+    };
+    this.state.users.push(admin);
+    this._persistLocal();
+    this._enqueueSync('users', 'upsert', admin);
+    console.log(`[AUTH] Initialized first administrator account (${admin.email}).`);
+  }
+
+  hasAdmin() {
+    return this.state.users.some((u) => u.role === 'admin');
   }
 
   async _initPostgres() {

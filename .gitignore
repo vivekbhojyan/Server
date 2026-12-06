@@ -1,0 +1,29 @@
+# Environment files (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Local persistent DB, workspaces, and runtime artifacts
+data/
+workspaces/
+.pm2/
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
