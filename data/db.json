@@ -1,0 +1,62 @@
+{
+  "users": [
+    {
+      "id": "e32200f1-c315-4816-888e-418dc7c46eda",
+      "name": "Platform Admin",
+      "email": "admin@buildserver.local",
+      "passwordHash": "$2a$10$ZM/TqEO7dd5sqJ9/AINaKOJj5w88bryF836Gq6dRkcP8Ivvuzq4Xa",
+      "role": "admin",
+      "githubUsername": "",
+      "createdAt": "2026-12-06T18:39:33.424Z"
+    },
+    {
+      "id": "78585370-ecd1-4039-b273-962479b9ad1f",
+      "name": "Vivek Kumar",
+      "email": "vivekbij05@gmail.com",
+      "passwordHash": "$2a$10$Icz46NuIirSBXFNOmTf3BuJyUpZ9e9KYqjvgbfDNq8BL6NsjEh.oi",
+      "role": "user",
+      "githubUsername": "vivekbhojyan",
+      "createdAt": "2026-12-06T18:51:39.729Z"
+    }
+  ],
+  "projects": [],
+  "deployments": [],
+  "envVars": [],
+  "approvedRepos": [],
+  "auditLogs": [
+    {
+      "id": "b0679f0e-b570-4410-9ed9-b10429293178",
+      "userId": "78585370-ecd1-4039-b273-962479b9ad1f",
+      "action": "user.profile_update",
+      "details": {
+        "githubUsername": "vivekbhojyan"
+      },
+      "createdAt": "2026-12-06T18:52:12.153Z"
+    },
+    {
+      "id": "c47d9303-7b3e-49cd-9b40-5ae71195fcf8",
+      "userId": "78585370-ecd1-4039-b273-962479b9ad1f",
+      "action": "user.register",
+      "details": {
+        "email": "vivekbij05@gmail.com"
+      },
+      "createdAt": "2026-12-06T18:51:39.739Z"
+    },
+    {
+      "id": "78f4b2ab-de1b-4648-b89b-5a85027afe96",
+      "userId": "e32200f1-c315-4816-888e-418dc7c46eda",
+      "action": "user.login",
+      "details": {
+        "email": "admin@buildserver.local"
+      },
+      "createdAt": "2026-12-06T18:39:34.485Z"
+    }
+  ],
+  "syncStatus": {
+    "postgresConfigured": false,
+    "postgresConnected": false,
+    "lastSyncAt": null,
+    "pendingEvents": 5,
+    "lastError": null
+  }
+}

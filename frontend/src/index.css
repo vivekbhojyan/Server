@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+@layer base {
+  input:user-invalid,
+  select:user-invalid,
+  textarea:user-invalid {
+    border-color: rgb(239 68 68 / 0.8);
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgb(16 185 129);
+    outline-offset: 2px;
+  }
+}
