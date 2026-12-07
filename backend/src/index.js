@@ -5,7 +5,7 @@ const rateLimit = require('express-rate-limit');
 const config = require('./config');
 const store = require('./db/store');
 const { assertNotRunningAsRoot } = require('./utils/security');
-const { reverseProxyMiddleware, syncCloudflareTunnelConfig } = require('./proxy/reverseProxy');
+const { reverseProxyMiddleware, handleUpgrade, syncCloudflareTunnelConfig } = require('./proxy/reverseProxy');
 const authRoutes = require('./routes/auth');
 const projectRoutes = require('./routes/projects');
 const deploymentRoutes = require('./routes/deployments');
@@ -75,9 +75,13 @@ async function bootstrap() {
     res.status(500).json({ error: 'Internal server error' });
   });
 
-  app.listen(config.port, config.host, () => {
+  const server = app.listen(config.port, config.host, () => {
     console.log(`[Build Server] Listening on http://${config.host}:${config.port}`);
     console.log(`[Build Server] Public URL mode: ${config.publicUrlMode} (base domain: ${config.baseDomain})`);
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    handleUpgrade(req, socket, head);
   });
 }
 

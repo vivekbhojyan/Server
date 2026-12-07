@@ -7,6 +7,7 @@ const store = require('../db/store');
 const { requireAuth } = require('../middleware/auth');
 const { detectFromGitHubRemote } = require('../engine/detector');
 const { executeDeployment } = require('../engine/deployer');
+const { runPreflightChecks } = require('../engine/preflight');
 const processManager = require('../engine/processManager');
 const sseHub = require('../engine/sseHub');
 const { encryptSecret, decryptSecret } = require('../utils/crypto');
@@ -26,10 +27,29 @@ function canAccessProject(user, project) {
   return user.role === 'admin' || project.userId === user.id;
 }
 
+// Preflight checks before deployment
+router.post('/preflight', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = await runPreflightChecks({
+      repoUrl: body.repoUrl,
+      branch: body.branch || 'main',
+      installCommand: body.installCommand || '',
+      buildCommand: body.buildCommand || '',
+      startCommand: body.startCommand || '',
+      requestedPort: body.port ? Number(body.port) : null,
+      githubToken: body.githubToken || '',
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Auto-detect framework from GitHub repo URL + branch
 router.post('/detect', async (req, res) => {
   try {
-    const { repoUrl, branch = 'main' } = req.body || {};
+    const { repoUrl, branch = 'main', githubToken = '' } = req.body || {};
     const repoCheck = validateGitHubRepoUrl(repoUrl);
     if (!repoCheck.valid) {
       return res.status(400).json({ error: repoCheck.error });
@@ -38,7 +58,7 @@ router.post('/detect', async (req, res) => {
     if (!branchCheck.valid) {
       return res.status(400).json({ error: branchCheck.error });
     }
-    const detected = await detectFromGitHubRemote(repoCheck.owner, repoCheck.repo, branchCheck.branch);
+    const detected = await detectFromGitHubRemote(repoCheck.owner, repoCheck.repo, branchCheck.branch, githubToken);
     res.json({
       ...detected,
       suggestedName: repoCheck.repo,
@@ -109,14 +129,29 @@ router.post('/', async (req, res) => {
       port: null,
       environment: String(body.environment || 'production').trim(),
       customDomain: String(body.customDomain || '').trim().toLowerCase(),
+      healthCheckPath: String(body.healthCheckPath || '/').trim() || '/',
+      restartPolicy: String(body.restartPolicy || 'on-failure').trim(),
+      services: Array.isArray(body.services) ? body.services : [],
       status: 'created',
       publicUrl: '',
       lastDeploymentId: null,
+      liveDeploymentId: null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
     store.saveProject(project);
+
+    if (body.githubToken && String(body.githubToken).trim()) {
+      store.saveEnvVar({
+        id: crypto.randomUUID(),
+        projectId,
+        key: 'GITHUB_TOKEN',
+        encryptedValue: encryptSecret(String(body.githubToken).trim()),
+        environment: project.environment,
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
     // Save initial env vars if provided
     if (Array.isArray(body.envVars)) {
@@ -240,6 +275,38 @@ router.post('/:id/stop', async (req, res) => {
   project.status = 'stopped';
   store.saveProject(project);
   res.json({ project });
+});
+
+// Restart running app without rebuilding
+router.post('/:id/restart', async (req, res) => {
+  try {
+    const project = store.findProjectById(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+    if (!canAccessProject(req.user, project)) return res.status(403).json({ error: 'Access denied.' });
+
+    const workspaceDir = path.join(config.paths.workspaces, project.id);
+    if (!fs.existsSync(workspaceDir)) {
+      return res.status(400).json({ error: 'Project workspace not found. Trigger a full deploy first.' });
+    }
+    const workDir = path.resolve(workspaceDir, project.rootDirectory || '.');
+    const outputDir = path.resolve(workDir, project.outputDirectory || '.');
+    const port = project.port || 4100;
+    const rawEnv = store.listEnvVarsByProject(project.id);
+    const envVarsObj = {};
+    const secretValues = [];
+    for (const rec of rawEnv) {
+      const val = decryptSecret(rec.encryptedValue);
+      envVarsObj[rec.key] = val;
+      if (val) secretValues.push(val);
+    }
+    await processManager.startProject({ project, workDir, outputDir, port, envVarsObj, secretValues });
+    const healthy = await processManager.waitForHealth(port, 15000, project.healthCheckPath || '/');
+    project.status = healthy ? 'live' : 'failed';
+    store.saveProject(project);
+    res.json({ project, healthy });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Environment Variables Manager

@@ -5,11 +5,15 @@ const GITHUB_HTTPS_REGEX = /^https:\/\/github\.com\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0
 const BRANCH_REGEX = /^[a-zA-Z0-9._/-]{1,120}$/;
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 const ENV_KEY_REGEX = /^[A-Z_][A-Z0-9_]{0,63}$/;
+const LEADING_ENV_REGEX = /^([A-Z_][A-Z0-9_]{0,63})=([^\s;&|`$<>]+)$/;
 
-// Disallow shell metacharacters that allow command chaining or injection
+// Disallow shell metacharacters that allow command chaining, redirection, or subshell injection.
+// Note: $PORT and ${PORT} are explicitly permitted as safe runtime port placeholders.
 const FORBIDDEN_CMD_PATTERNS = [
-  /[;`$|><]/,
+  /[;`|<>&]/,
   /\$\(/,
+  /\$\{(?!PORT\})/,
+  /\$(?!PORT\b|\{PORT\})/,
   /\bsudo\b/i,
   /\brm\s+-rf\s+\//i,
   /\bmkfs\b/i,
@@ -44,6 +48,17 @@ function validateGitHubRepoUrl(url) {
     normalizedUrl,
     displayUrl: `https://github.com/${owner}/${repo}`,
   };
+}
+
+function buildAuthenticatedCloneUrl(normalizedUrl, token = '') {
+  if (!token || !String(token).trim()) return normalizedUrl;
+  const cleanToken = String(token).trim();
+  return normalizedUrl.replace('https://github.com/', `https://x-access-token:${encodeURIComponent(cleanToken)}@github.com/`);
+}
+
+function sanitizeRepoUrlForLog(text) {
+  if (!text) return '';
+  return String(text).replace(/https:\/\/x-access-token:[^@]+@github\.com\//gi, 'https://x-access-token:***REDACTED***@github.com/');
 }
 
 function validateBranch(branch) {
@@ -85,24 +100,29 @@ function validateCommand(cmd, label = 'Command') {
     return { valid: true, cmd: '' };
   }
   const trimmed = cmd.trim();
-  if (trimmed.length > 300) {
-    return { valid: false, error: `${label} exceeds maximum length of 300 characters.` };
+  if (trimmed.length > 400) {
+    return { valid: false, error: `${label} exceeds maximum length of 400 characters.` };
   }
   for (const pattern of FORBIDDEN_CMD_PATTERNS) {
     if (pattern.test(trimmed)) {
       return {
         valid: false,
-        error: `${label} contains disallowed shell operators or unsafe patterns.`,
+        error: `${label} contains disallowed shell operators or unsafe patterns. Use a single executable with arguments (only $PORT / \${PORT} variables are allowed).`,
       };
     }
+  }
+  const parsed = parseCommandArgs(trimmed);
+  if (!parsed.bin) {
+    return { valid: false, error: `${label} must specify an executable.` };
   }
   return { valid: true, cmd: trimmed };
 }
 
 /**
- * Splits a simple command string into [executable, args[]] without invoking a shell.
+ * Splits a command string into { bin, args, envOverrides } without invoking a shell.
+ * Supports leading KEY=VALUE pairs and safe $PORT / ${PORT} substitution.
  */
-function parseCommandArgs(cmd) {
+function parseCommandArgs(cmd, runtimeEnv = {}) {
   const tokens = [];
   let current = '';
   let quote = null;
@@ -126,9 +146,30 @@ function parseCommandArgs(cmd) {
     }
   }
   if (current) tokens.push(current);
+
+  const envOverrides = {};
+  let idx = 0;
+  while (idx < tokens.length) {
+    const m = tokens[idx].match(LEADING_ENV_REGEX);
+    if (m && idx < tokens.length - 1) {
+      envOverrides[m[1]] = m[2];
+      idx++;
+    } else {
+      break;
+    }
+  }
+
+  const portVal = runtimeEnv.PORT !== undefined ? String(runtimeEnv.PORT) : null;
+  const substitutePort = (token) => {
+    if (!portVal) return token;
+    return token.replace(/\$\{PORT\}|\$PORT\b/g, portVal);
+  };
+
+  const cmdTokens = tokens.slice(idx).map(substitutePort);
   return {
-    bin: tokens[0] || '',
-    args: tokens.slice(1),
+    bin: cmdTokens[0] || '',
+    args: cmdTokens.slice(1),
+    envOverrides,
   };
 }
 
@@ -151,15 +192,12 @@ function isRepoAllowed(repoUrl, approvedRepos = []) {
   return allowedList.some((entry) => {
     const raw = String(entry || '').trim().toLowerCase().replace(/\.git$/, '');
     if (!raw) return false;
-    // Reject overly broad root prefix like "https://github.com/" (must include at least an owner)
     if (raw === 'https://github.com' || raw === 'https://github.com/') {
       return false;
     }
-    // If entry ends with '/', treat as owner/org prefix (e.g. https://github.com/myorg/)
     if (raw.endsWith('/')) {
       return normalized.startsWith(raw);
     }
-    // Exact repo match (e.g. https://github.com/myorg/myrepo)
     return normalized === raw;
   });
 }
@@ -174,6 +212,8 @@ function assertNotRunningAsRoot() {
 
 module.exports = {
   validateGitHubRepoUrl,
+  buildAuthenticatedCloneUrl,
+  sanitizeRepoUrlForLog,
   validateBranch,
   toProjectSlug,
   validateSlug,

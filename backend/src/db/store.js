@@ -29,10 +29,12 @@ class HybridStore {
     this.state = JSON.parse(JSON.stringify(DEFAULT_STATE));
     this.pool = null;
     this.syncTimer = null;
+    this._deploymentFlushTimers = new Map();
   }
 
   async init() {
     this._loadLocal();
+    this.recoverIncompleteDeployments();
     await this._seedDefaultAdmin();
     if (config.databaseUrl) {
       await this._initPostgres();
@@ -41,6 +43,63 @@ class HybridStore {
       this.flushSyncQueue().catch(() => {});
     }, 30000);
     if (this.syncTimer.unref) this.syncTimer.unref();
+  }
+
+  recoverIncompleteDeployments() {
+    const activeStates = new Set([
+      'building',
+      'QUEUED',
+      'VALIDATING',
+      'CLONING',
+      'INSTALLING',
+      'BUILDING',
+      'STARTING',
+      'HEALTH_CHECK',
+    ]);
+    let recovered = 0;
+    const now = new Date().toISOString();
+
+    for (const dep of this.state.deployments) {
+      if (activeStates.has(dep.status)) {
+        dep.status = 'FAILED_RESTART';
+        dep.error = 'Backend restarted while deployment was in progress.';
+        dep.structuredError = {
+          code: 'ERR_BACKEND_RESTART',
+          stage: dep.currentStage || 'UNKNOWN',
+          message: 'Backend restarted while deployment was in progress.',
+          cause: 'Server process or PM2 restarted before deployment completed.',
+          logExcerpt: (dep.logs || []).slice(-5),
+          nextStep: 'Click Retry Deployment to run a clean build.',
+        };
+        dep.finishedAt = now;
+        for (const step of dep.steps || []) {
+          if (step.status === 'in_progress') {
+            step.status = 'failed';
+            step.endedAt = now;
+            step.detail = 'Interrupted by backend restart';
+          }
+        }
+        this._enqueueSync('deployments', 'upsert', dep);
+        recovered++;
+
+        const project = this.findProjectById(dep.projectId);
+        if (project && activeStates.has(project.status)) {
+          if (project.liveDeploymentId && project.publicUrl) {
+            project.status = 'stopped';
+          } else {
+            project.status = 'failed';
+          }
+          project.updatedAt = now;
+          this._enqueueSync('projects', 'upsert', project);
+        }
+      }
+    }
+
+    if (recovered > 0) {
+      this._persistLocal();
+      console.warn(`[RECOVERY] Recovered ${recovered} incomplete deployment(s) after backend restart.`);
+    }
+    return recovered;
   }
 
   _loadLocal() {
@@ -339,12 +398,28 @@ class HybridStore {
   findDeploymentById(id) {
     return this.state.deployments.find((d) => d.id === id);
   }
-  saveDeployment(dep) {
+  saveDeployment(dep, immediate = true) {
     const idx = this.state.deployments.findIndex((d) => d.id === dep.id);
     if (idx >= 0) this.state.deployments[idx] = dep;
     else this.state.deployments.push(dep);
-    this._persistLocal();
-    this._enqueueSync('deployments', 'upsert', dep);
+
+    if (immediate) {
+      const pending = this._deploymentFlushTimers.get(dep.id);
+      if (pending) {
+        clearTimeout(pending);
+        this._deploymentFlushTimers.delete(dep.id);
+      }
+      this._persistLocal();
+      this._enqueueSync('deployments', 'upsert', dep);
+    } else if (!this._deploymentFlushTimers.has(dep.id)) {
+      const timer = setTimeout(() => {
+        this._deploymentFlushTimers.delete(dep.id);
+        this._persistLocal();
+        this._enqueueSync('deployments', 'upsert', dep);
+      }, 400);
+      if (timer.unref) timer.unref();
+      this._deploymentFlushTimers.set(dep.id, timer);
+    }
     return dep;
   }
 

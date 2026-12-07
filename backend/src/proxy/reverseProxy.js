@@ -128,43 +128,66 @@ function syncCloudflareTunnelConfig() {
   return yaml;
 }
 
-function reverseProxyMiddleware(req, res, next) {
+function resolveTargetForRequest(req) {
   const hostHeader = (req.headers.host || '').split(':')[0].toLowerCase();
 
-  // 1. Check subdomain routing
+  // 1. Subdomain routing
   if (hostHeader && config.baseDomain && hostHeader.endsWith(`.${config.baseDomain.toLowerCase()}`)) {
     const slug = hostHeader.slice(0, -(config.baseDomain.length + 1));
     if (slug && slug !== 'api' && slug !== 'www') {
       const project = store.findProjectBySlug(slug);
       if (project && project.port && project.status === 'live') {
-        return proxy.web(req, res, { target: `http://127.0.0.1:${project.port}` });
+        return { project, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: null };
       }
     }
   }
 
-  // 2. Check custom domain routing
+  // 2. Custom domain routing
   const customProj = store.listAllProjects().find(
     (p) => p.customDomain && p.customDomain.toLowerCase() === hostHeader && p.port && p.status === 'live'
   );
   if (customProj) {
-    return proxy.web(req, res, { target: `http://127.0.0.1:${customProj.port}` });
+    return { project: customProj, targetUrl: `http://127.0.0.1:${customProj.port}`, rewriteUrl: null };
   }
 
-  // 3. Path-based routing: /apps/:slug/*
-  if (req.url.startsWith('/apps/')) {
+  // 3. Path-based routing: /apps/:slug/* (and optional /apps/:slug/:service/* for multi-service)
+  if (req.url && req.url.startsWith('/apps/')) {
     const match = req.url.match(/^\/apps\/([a-z0-9-]+)(\/.*)?$/);
-    if (!match) return next();
+    if (!match) return null;
     const slug = match[1];
     const restPath = match[2] || '/';
     const project = store.findProjectBySlug(slug);
     if (!project || !project.port) {
-      return res.status(404).json({ error: `Project "${slug}" not found or not deployed.` });
+      return { notFoundSlug: slug };
     }
-    req.url = restPath;
-    return proxy.web(req, res, { target: `http://127.0.0.1:${project.port}` });
+    return { project, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: restPath };
   }
 
-  return next();
+  return null;
+}
+
+function reverseProxyMiddleware(req, res, next) {
+  const resolved = resolveTargetForRequest(req);
+  if (!resolved) return next();
+  if (resolved.notFoundSlug) {
+    return res.status(404).json({ error: `Project "${resolved.notFoundSlug}" not found or not deployed.` });
+  }
+  if (resolved.rewriteUrl !== null) {
+    req.url = resolved.rewriteUrl;
+  }
+  return proxy.web(req, res, { target: resolved.targetUrl });
+}
+
+function handleUpgrade(req, socket, head) {
+  const resolved = resolveTargetForRequest(req);
+  if (!resolved || resolved.notFoundSlug) {
+    socket.destroy();
+    return;
+  }
+  if (resolved.rewriteUrl !== null) {
+    req.url = resolved.rewriteUrl;
+  }
+  proxy.ws(req, socket, head, { target: resolved.targetUrl });
 }
 
 module.exports = {
@@ -174,4 +197,5 @@ module.exports = {
   validateTunnelSetup,
   syncCloudflareTunnelConfig,
   reverseProxyMiddleware,
+  handleUpgrade,
 };

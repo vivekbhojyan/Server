@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Rocket, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Plus, Rocket, ShieldCheck, Sparkles, Trash2, XCircle } from 'lucide-react';
 import { api } from '../api/client';
+import type { PreflightReport } from '../types';
 
 interface EnvPair {
   key: string;
@@ -26,10 +27,13 @@ export function NewProjectPage() {
   const [port, setPort] = useState('');
   const [environment, setEnvironment] = useState('production');
   const [customDomain, setCustomDomain] = useState('');
+  const [githubToken, setGithubToken] = useState('');
   const [envVars, setEnvVars] = useState<EnvPair[]>([]);
 
   const [detecting, setDetecting] = useState(false);
   const [detectedLabel, setDetectedLabel] = useState('');
+  const [preflight, setPreflight] = useState<PreflightReport | null>(null);
+  const [checkingPreflight, setCheckingPreflight] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -41,7 +45,7 @@ export function NewProjectPage() {
     setError('');
     setDetecting(true);
     try {
-      const res = await api.post('/projects/detect', { repoUrl, branch });
+      const res = await api.post('/projects/detect', { repoUrl, branch, githubToken });
       const d = res.data;
       if (!name && d.suggestedName) setName(d.suggestedName);
       setFramework(d.framework || 'auto');
@@ -50,11 +54,37 @@ export function NewProjectPage() {
       setBuildCommand(d.buildCommand ?? '');
       setOutputDirectory(d.outputDirectory || '.');
       setStartCommand(d.startCommand ?? '');
-      setDetectedLabel(d.label || d.framework);
+      const conf = d.confidence ? ` (${d.confidence}% confidence)` : '';
+      setDetectedLabel(`${d.label || d.framework}${conf}`);
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Could not inspect repository.');
     } finally {
       setDetecting(false);
+    }
+  };
+
+  const handlePreflight = async () => {
+    if (!repoUrl.trim()) {
+      setError('Enter a GitHub repository URL first.');
+      return;
+    }
+    setError('');
+    setCheckingPreflight(true);
+    try {
+      const res = await api.post<PreflightReport>('/projects/preflight', {
+        repoUrl: repoUrl.trim(),
+        branch: branch.trim(),
+        installCommand: installCommand.trim(),
+        buildCommand: buildCommand.trim(),
+        startCommand: startCommand.trim(),
+        port: port ? Number(port) : null,
+        githubToken: githubToken.trim(),
+      });
+      setPreflight(res.data);
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Preflight check failed.');
+    } finally {
+      setCheckingPreflight(false);
     }
   };
 
@@ -85,6 +115,7 @@ export function NewProjectPage() {
         port: port ? Number(port) : null,
         environment,
         customDomain: customDomain.trim(),
+        githubToken: githubToken.trim(),
         envVars: cleanEnv,
         deployNow: true,
       });
@@ -225,11 +256,27 @@ export function NewProjectPage() {
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
               >
                 <option value="auto">Auto-Detect</option>
-                <option value="vite">Vite / React</option>
+                <option value="vite">Vite / React / Vue / Svelte</option>
                 <option value="cra">Create React App</option>
                 <option value="nextjs">Next.js</option>
-                <option value="nodejs">Node.js / Express</option>
+                <option value="nuxt">Nuxt</option>
+                <option value="angular">Angular</option>
+                <option value="sveltekit">SvelteKit</option>
                 <option value="astro">Astro</option>
+                <option value="nodejs">Node.js / Express</option>
+                <option value="nestjs">NestJS</option>
+                <option value="fastapi">Python FastAPI</option>
+                <option value="flask">Python Flask</option>
+                <option value="django">Python Django</option>
+                <option value="streamlit">Python Streamlit</option>
+                <option value="gradio">Python Gradio</option>
+                <option value="go">Go</option>
+                <option value="rust">Rust</option>
+                <option value="spring-boot">Java Spring Boot</option>
+                <option value="laravel">PHP / Laravel</option>
+                <option value="rails">Ruby on Rails</option>
+                <option value="dotnet">.NET / ASP.NET Core</option>
+                <option value="docker">Docker</option>
                 <option value="static">Static HTML</option>
                 <option value="other">Custom</option>
               </select>
@@ -428,9 +475,66 @@ export function NewProjectPage() {
             <Plus className="h-3.5 w-3.5" />
             Add Variable
           </button>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="githubToken" className="text-sm font-medium text-zinc-200">
+              Private Repository Token (Optional PAT)
+            </label>
+            <input
+              id="githubToken"
+              name="githubToken"
+              type="password"
+              autoComplete="off"
+              placeholder="ghp_... (only needed for private GitHub repositories)"
+              value={githubToken}
+              onChange={(e) => setGithubToken(e.target.value)}
+              className="rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm font-mono text-white"
+            />
+          </div>
         </fieldset>
 
+        {preflight && (
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-white">Preflight Report</h2>
+              <span className={`text-xs font-semibold ${preflight.ok ? 'text-emerald-400' : 'text-red-400'}`}>
+                {preflight.ok ? 'Ready to Deploy' : 'Blocked'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {preflight.checks.map((c) => (
+                <div key={c.name} className="flex items-center gap-2 rounded-lg bg-zinc-950/70 px-3 py-2 border border-zinc-800/80">
+                  {c.status === 'pass' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  ) : c.status === 'warn' ? (
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5 text-red-400 shrink-0" />
+                  )}
+                  <span className="text-zinc-200 font-medium">{c.name}:</span>
+                  <span className="text-zinc-400 truncate">{c.detail}</span>
+                </div>
+              ))}
+            </div>
+            {preflight.warnings.length > 0 && (
+              <div className="text-xs text-amber-300 space-y-1">
+                {preflight.warnings.map((w, i) => (
+                  <div key={i}>• {w}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={handlePreflight}
+            disabled={checkingPreflight}
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-60"
+          >
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            {checkingPreflight ? 'Checking...' : 'Run Preflight'}
+          </button>
           <button
             type="submit"
             disabled={submitting}

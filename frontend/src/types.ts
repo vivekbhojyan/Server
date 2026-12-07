@@ -43,16 +43,30 @@ export interface Project {
 
 export interface DeploymentStep {
   name: string;
+  state?: string;
   status: 'pending' | 'in_progress' | 'done' | 'skipped' | 'failed';
   detail?: string;
+  startedAt?: string;
+  endedAt?: string | null;
+  durationMs?: number;
   updatedAt?: string;
+}
+
+export interface StructuredError {
+  code: string;
+  stage: string;
+  message: string;
+  cause?: string;
+  logExcerpt?: string[];
+  nextStep?: string;
 }
 
 export interface Deployment {
   id: string;
   projectId: string;
   userId: string;
-  status: 'building' | 'live' | 'failed';
+  status: string;
+  currentStage?: string;
   branch: string;
   commitSha: string;
   commitMessage: string;
@@ -61,9 +75,37 @@ export interface Deployment {
   publicUrl: string;
   port: number | null;
   error: string | null;
+  structuredError?: StructuredError | null;
   durationMs?: number;
   createdAt: string;
   finishedAt: string | null;
+}
+
+export interface PreflightReport {
+  ok: boolean;
+  blockers: string[];
+  warnings: string[];
+  checks: { name: string; status: 'pass' | 'warn' | 'fail'; detail: string }[];
+  detection: {
+    framework: string;
+    label: string;
+    language?: string;
+    domain?: string;
+    confidence?: number;
+    runtime?: string;
+    packageManager?: string;
+    installCommand?: string;
+    buildCommand?: string;
+    startCommand?: string;
+    outputDirectory?: string;
+    healthCheckPath?: string;
+    termuxCompatibility?: {
+      compatible: boolean;
+      level: 'full' | 'partial' | 'unsupported';
+      notes: string[];
+    };
+    services?: { name: string; rootDirectory: string; label: string }[];
+  } | null;
 }
 
 export interface EnvVar {
