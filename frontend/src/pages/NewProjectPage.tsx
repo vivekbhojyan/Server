@@ -19,6 +19,7 @@ export function NewProjectPage() {
   const [rootDirectory, setRootDirectory] = useState('.');
   const [framework, setFramework] = useState('auto');
   const [nodeVersion, setNodeVersion] = useState('20.x');
+  const [pythonVersion, setPythonVersion] = useState('3.11');
   const [packageManager, setPackageManager] = useState('npm');
   const [installCommand, setInstallCommand] = useState('npm install');
   const [buildCommand, setBuildCommand] = useState('npm run build');
@@ -32,10 +33,14 @@ export function NewProjectPage() {
 
   const [detecting, setDetecting] = useState(false);
   const [detectedLabel, setDetectedLabel] = useState('');
+  const [detectionReason, setDetectionReason] = useState('');
+  const [detectionWarning, setDetectionWarning] = useState('');
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
   const [checkingPreflight, setCheckingPreflight] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const isPythonFramework = ['python', 'python-worker', 'fastapi', 'flask', 'django', 'streamlit', 'gradio'].includes(framework);
 
   const handleAutoDetect = async () => {
     if (!repoUrl.trim()) {
@@ -43,19 +48,33 @@ export function NewProjectPage() {
       return;
     }
     setError('');
+    setDetectionWarning('');
+    setDetectionReason('');
     setDetecting(true);
     try {
       const res = await api.post('/projects/detect', { repoUrl, branch, githubToken });
       const d = res.data;
       if (!name && d.suggestedName) setName(d.suggestedName);
-      setFramework(d.framework || 'auto');
-      setPackageManager(d.packageManager || 'npm');
+      setFramework(d.framework || 'other');
+      setPackageManager(d.packageManager || (d.language === 'python' ? 'pip' : 'npm'));
+      if (d.language === 'python' && d.runtimeVersion) {
+        setPythonVersion(d.runtimeVersion);
+      } else if (d.runtimeVersion) {
+        setNodeVersion(d.runtimeVersion);
+      }
       setInstallCommand(d.installCommand ?? '');
       setBuildCommand(d.buildCommand ?? '');
-      setOutputDirectory(d.outputDirectory || '.');
+      setOutputDirectory(d.outputDirectory ?? '');
       setStartCommand(d.startCommand ?? '');
       const conf = d.confidence ? ` (${d.confidence}% confidence)` : '';
       setDetectedLabel(`${d.label || d.framework}${conf}`);
+      if (d.detectionReason) setDetectionReason(d.detectionReason);
+      if (d.detected === false || (d.warnings && d.warnings.length > 0)) {
+        setDetectionWarning(
+          (d.warnings && d.warnings.join(' ')) ||
+            'Automatic detection could not determine the exact framework. Please review and configure commands manually.'
+        );
+      }
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Could not inspect repository.');
     } finally {
@@ -107,10 +126,11 @@ export function NewProjectPage() {
         rootDirectory: rootDirectory.trim() || '.',
         framework,
         nodeVersion,
+        pythonVersion,
         packageManager,
         installCommand: installCommand.trim(),
         buildCommand: buildCommand.trim(),
-        outputDirectory: outputDirectory.trim() || '.',
+        outputDirectory: outputDirectory.trim(),
         startCommand: startCommand.trim(),
         port: port ? Number(port) : null,
         environment,
@@ -185,7 +205,13 @@ export function NewProjectPage() {
               </button>
             </div>
             {detectedLabel && (
-              <p className="text-xs text-emerald-400">Detected preset: {detectedLabel}</p>
+              <p className="text-xs text-emerald-400">
+                Detected preset: <strong>{detectedLabel}</strong>
+                {detectionReason ? ` — ${detectionReason}` : ''}
+              </p>
+            )}
+            {detectionWarning && (
+              <p className="text-xs text-amber-300">{detectionWarning}</p>
             )}
           </div>
 
@@ -265,11 +291,13 @@ export function NewProjectPage() {
                 <option value="astro">Astro</option>
                 <option value="nodejs">Node.js / Express</option>
                 <option value="nestjs">NestJS</option>
+                <option value="python">Python (Custom)</option>
                 <option value="fastapi">Python FastAPI</option>
                 <option value="flask">Python Flask</option>
                 <option value="django">Python Django</option>
                 <option value="streamlit">Python Streamlit</option>
                 <option value="gradio">Python Gradio</option>
+                <option value="python-worker">Python Worker / Background</option>
                 <option value="go">Go</option>
                 <option value="rust">Rust</option>
                 <option value="spring-boot">Java Spring Boot</option>
@@ -297,25 +325,54 @@ export function NewProjectPage() {
                 <option value="pnpm">pnpm</option>
                 <option value="yarn">yarn</option>
                 <option value="bun">bun</option>
+                <option value="pip">pip (Python)</option>
+                <option value="poetry">Poetry (Python)</option>
+                <option value="uv">uv (Python)</option>
+                <option value="pipenv">Pipenv (Python)</option>
+                <option value="go">go</option>
+                <option value="cargo">cargo</option>
+                <option value="composer">composer</option>
+                <option value="bundler">bundler</option>
+                <option value="none">None</option>
               </select>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="nodeVersion" className="text-sm font-medium text-zinc-200">
-                Node.js Version
-              </label>
-              <select
-                id="nodeVersion"
-                name="nodeVersion"
-                value={nodeVersion}
-                onChange={(e) => setNodeVersion(e.target.value)}
-                className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
-              >
-                <option value="22.x">22.x (LTS)</option>
-                <option value="20.x">20.x (LTS)</option>
-                <option value="18.x">18.x</option>
-              </select>
-            </div>
+            {isPythonFramework ? (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="pythonVersion" className="text-sm font-medium text-zinc-200">
+                  Python Version
+                </label>
+                <select
+                  id="pythonVersion"
+                  name="pythonVersion"
+                  value={pythonVersion}
+                  onChange={(e) => setPythonVersion(e.target.value)}
+                  className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                >
+                  <option value="3.12">3.12</option>
+                  <option value="3.11">3.11</option>
+                  <option value="3.10">3.10</option>
+                  <option value="3.9">3.9</option>
+                </select>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="nodeVersion" className="text-sm font-medium text-zinc-200">
+                  Node.js Version
+                </label>
+                <select
+                  id="nodeVersion"
+                  name="nodeVersion"
+                  value={nodeVersion}
+                  onChange={(e) => setNodeVersion(e.target.value)}
+                  className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                >
+                  <option value="22.x">22.x (LTS)</option>
+                  <option value="20.x">20.x (LTS)</option>
+                  <option value="18.x">18.x</option>
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

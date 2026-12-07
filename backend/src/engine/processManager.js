@@ -125,6 +125,10 @@ class ProcessManager {
     let cmdEnvOverrides = {};
     let cwd = workDir;
 
+    const venvDir = path.join(workDir, '.venv');
+    const venvBin = path.join(venvDir, process.platform === 'win32' ? 'Scripts' : 'bin');
+    const hasVenv = fs.existsSync(venvBin);
+
     if (isStatic) {
       const staticServerScript = path.join(__dirname, 'staticServer.js');
       bin = process.execPath;
@@ -133,12 +137,31 @@ class ProcessManager {
     } else {
       const parsed = parseCommandArgs(effectiveStartCmd, { PORT: port });
       bin = resolveExecutable(parsed.bin);
+      if (hasVenv) {
+        const candidate = path.join(venvBin, process.platform === 'win32' ? `${parsed.bin}.exe` : parsed.bin);
+        const candidateBare = path.join(venvBin, parsed.bin);
+        if (fs.existsSync(candidate)) bin = candidate;
+        else if (fs.existsSync(candidateBare)) bin = candidateBare;
+        else if (parsed.bin === 'python3' || parsed.bin === 'python') {
+          const pyExe = path.join(venvBin, process.platform === 'win32' ? 'python.exe' : 'python');
+          if (fs.existsSync(pyExe)) bin = pyExe;
+        }
+      }
       args = parsed.args;
       cmdEnvOverrides = parsed.envOverrides || {};
     }
 
+    const venvEnv = hasVenv
+      ? {
+          VIRTUAL_ENV: venvDir,
+          PATH: `${venvBin}${path.delimiter}${process.env.PATH || ''}`,
+          PYTHONUNBUFFERED: '1',
+        }
+      : {};
+
     const childEnv = {
       ...process.env,
+      ...venvEnv,
       ...envVarsObj,
       ...cmdEnvOverrides,
       PORT: String(port),

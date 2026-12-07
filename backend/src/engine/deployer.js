@@ -5,7 +5,24 @@ const { spawn } = require('child_process');
 const config = require('../config');
 const store = require('../db/store');
 const sseHub = require('./sseHub');
-const { detectFrameworkFromFiles } = require('./detector');
+const { detectFrameworkFromFiles, getAvailableRuntimes } = require('./detector');
+
+const PYTHON_FRAMEWORKS = new Set(['python', 'python-worker', 'fastapi', 'flask', 'django', 'streamlit', 'gradio']);
+
+function isPythonProject(project, detected) {
+  return PYTHON_FRAMEWORKS.has(project.framework) || (detected && detected.language === 'python');
+}
+
+function getPythonVenvEnv(workDir) {
+  const venvDir = path.join(workDir, '.venv');
+  const venvBin = path.join(venvDir, process.platform === 'win32' ? 'Scripts' : 'bin');
+  if (!fs.existsSync(venvBin)) return {};
+  return {
+    VIRTUAL_ENV: venvDir,
+    PATH: `${venvBin}${path.delimiter}${process.env.PATH || ''}`,
+    PYTHONUNBUFFERED: '1',
+  };
+}
 const { allocatePort } = require('./portManager');
 const processManager = require('./processManager');
 const { buildPublicUrl, syncCloudflareTunnelConfig } = require('../proxy/reverseProxy');
@@ -549,7 +566,10 @@ async function runPipeline(project, deployment, reqContext, deployCtrl, options 
       project.buildCommand !== undefined && project.buildCommand !== null
         ? project.buildCommand
         : detected.buildCommand;
-    const outputDirRel = project.outputDirectory || detected.outputDirectory || '.';
+    const outputDirRel =
+      project.outputDirectory !== undefined && project.outputDirectory !== null && project.outputDirectory !== ''
+        ? project.outputDirectory
+        : detected.outputDirectory || '.';
     const startCmd =
       project.startCommand !== undefined && project.startCommand !== null
         ? project.startCommand
@@ -561,7 +581,29 @@ async function runPipeline(project, deployment, reqContext, deployCtrl, options 
     store.saveProject(project);
     log(`Detected: ${detected.label} (${detected.confidence}% confidence) | Runtime: ${detected.runtime} | PM: ${project.packageManager}`);
 
-    // 3. INSTALLING
+    // 3. INSTALLING (create isolated Python .venv if Python project)
+    const isPy = isPythonProject(project, detected);
+    if (isPy) {
+      const venvDir = path.join(workDir, '.venv');
+      if (!fs.existsSync(venvDir)) {
+        setStep('Install dependencies', 'INSTALLING', 'in_progress', 'Creating Python virtual environment (.venv)');
+        const pyBin = getAvailableRuntimes().pythonBin || 'python3';
+        log(`Creating isolated Python virtual environment with ${pyBin} -m venv .venv...`);
+        await runSafeCommand({
+          cmd: pyBin,
+          args: ['-m', 'venv', '.venv'],
+          cwd: workDir,
+          env: { ...process.env, ...envVarsObj },
+          timeoutMs: 60000,
+          onLog: log,
+          secretValues,
+          deployCtrl,
+        });
+      }
+    }
+
+    const venvEnv = isPy ? getPythonVenvEnv(workDir) : {};
+
     if (installCmd && installCmd.trim()) {
       setStep('Install dependencies', 'INSTALLING', 'in_progress', installCmd);
       log(`Running install: ${installCmd}`);
@@ -570,7 +612,7 @@ async function runPipeline(project, deployment, reqContext, deployCtrl, options 
         cmd: parsedInstall.bin,
         args: parsedInstall.args,
         cwd: workDir,
-        env: { ...process.env, ...envVarsObj, ...parsedInstall.envOverrides, CI: 'true' },
+        env: { ...process.env, ...venvEnv, ...envVarsObj, ...parsedInstall.envOverrides, CI: 'true' },
         timeoutMs: config.installTimeoutMs,
         onLog: log,
         secretValues,
@@ -601,7 +643,7 @@ async function runPipeline(project, deployment, reqContext, deployCtrl, options 
         cmd: parsedBuild.bin,
         args: parsedBuild.args,
         cwd: workDir,
-        env: { ...process.env, ...envVarsObj, ...parsedBuild.envOverrides, CI: 'true' },
+        env: { ...process.env, ...venvEnv, ...envVarsObj, ...parsedBuild.envOverrides, CI: 'true' },
         timeoutMs: config.buildTimeoutMs,
         onLog: log,
         secretValues,

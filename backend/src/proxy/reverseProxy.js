@@ -8,17 +8,39 @@ const proxy = httpProxy.createProxyServer({
   ws: true,
   xfwd: true,
   changeOrigin: false,
+  timeout: 0,
+  proxyTimeout: 0,
 });
 
 proxy.on('error', (err, req, res) => {
-  if (res && !res.headersSent) {
-    res.writeHead(502, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        error: 'Upstream application unavailable',
-        detail: err.message,
-      })
-    );
+  if (res && typeof res.writeHead === 'function' && !res.headersSent) {
+    const isScript = req && req.url && req.url.endsWith('.js');
+    if (isScript) {
+      res.writeHead(502, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(`/* Build Server 502: Upstream unavailable (${err.message}) */\n`);
+    } else {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: 'Upstream application unavailable',
+          detail: err.message,
+        })
+      );
+    }
+  }
+});
+
+proxy.on('proxyRes', (proxyRes, req) => {
+  if (req && req._bsAppSlug) {
+    const cookie = `bs_app_slug=${req._bsAppSlug}; Path=/; SameSite=Lax`;
+    const existing = proxyRes.headers['set-cookie'];
+    if (Array.isArray(existing)) {
+      proxyRes.headers['set-cookie'] = [...existing, cookie];
+    } else if (existing) {
+      proxyRes.headers['set-cookie'] = [existing, cookie];
+    } else {
+      proxyRes.headers['set-cookie'] = [cookie];
+    }
   }
 });
 
@@ -128,6 +150,18 @@ function syncCloudflareTunnelConfig() {
   return yaml;
 }
 
+function extractSlugFromRefererOrCookie(req) {
+  const referer = req.headers.referer || req.headers.referrer || '';
+  const refMatch = String(referer).match(/\/apps\/([a-z0-9-]+)(?:\/|$)/);
+  if (refMatch) return refMatch[1];
+
+  const cookieHeader = req.headers.cookie || '';
+  const cookieMatch = String(cookieHeader).match(/(?:^|;\s*)bs_app_slug=([a-z0-9-]+)/);
+  if (cookieMatch) return cookieMatch[1];
+
+  return null;
+}
+
 function resolveTargetForRequest(req) {
   const hostHeader = (req.headers.host || '').split(':')[0].toLowerCase();
 
@@ -137,7 +171,7 @@ function resolveTargetForRequest(req) {
     if (slug && slug !== 'api' && slug !== 'www') {
       const project = store.findProjectBySlug(slug);
       if (project && project.port && project.status === 'live') {
-        return { project, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: null };
+        return { project, slug, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: null };
       }
     }
   }
@@ -147,20 +181,36 @@ function resolveTargetForRequest(req) {
     (p) => p.customDomain && p.customDomain.toLowerCase() === hostHeader && p.port && p.status === 'live'
   );
   if (customProj) {
-    return { project: customProj, targetUrl: `http://127.0.0.1:${customProj.port}`, rewriteUrl: null };
+    return { project: customProj, slug: customProj.slug, targetUrl: `http://127.0.0.1:${customProj.port}`, rewriteUrl: null };
   }
 
-  // 3. Path-based routing: /apps/:slug/* (and optional /apps/:slug/:service/* for multi-service)
+  // 3. Path-based routing: /apps/:slug/*
   if (req.url && req.url.startsWith('/apps/')) {
-    const match = req.url.match(/^\/apps\/([a-z0-9-]+)(\/.*)?$/);
+    const match = req.url.match(/^\/apps\/([a-z0-9-]+)(\/.*|\?.*)?$/);
     if (!match) return null;
     const slug = match[1];
-    const restPath = match[2] || '/';
+    let restPath = match[2] || '/';
+    if (restPath.startsWith('?')) restPath = '/' + restPath;
     const project = store.findProjectBySlug(slug);
     if (!project || !project.port) {
       return { notFoundSlug: slug };
     }
-    return { project, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: restPath };
+    return { project, slug, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: restPath };
+  }
+
+  // 4. Root-relative Socket.IO & app asset fallback for path-hosted apps (/apps/:slug/)
+  if (req.url && !req.url.startsWith('/api/')) {
+    const isSocketIo = req.url.startsWith('/socket.io');
+    const inferredSlug = extractSlugFromRefererOrCookie(req);
+    if (inferredSlug && (isSocketIo || (req.headers.referer && req.headers.referer.includes(`/apps/${inferredSlug}`)))) {
+      const project = store.findProjectBySlug(inferredSlug);
+      if (project && project.port && project.status === 'live') {
+        return { project, slug: inferredSlug, targetUrl: `http://127.0.0.1:${project.port}`, rewriteUrl: null };
+      }
+    }
+    if (isSocketIo) {
+      return { socketIoUnresolved: true };
+    }
   }
 
   return null;
@@ -172,6 +222,16 @@ function reverseProxyMiddleware(req, res, next) {
   if (resolved.notFoundSlug) {
     return res.status(404).json({ error: `Project "${resolved.notFoundSlug}" not found or not deployed.` });
   }
+  if (resolved.socketIoUnresolved) {
+    const msg = 'No active deployed application matched this /socket.io request.';
+    if (req.url.includes('socket.io.js')) {
+      return res.status(404).type('application/javascript').send(`/* ${msg} */\n`);
+    }
+    return res.status(404).json({ error: msg });
+  }
+  if (resolved.slug) {
+    req._bsAppSlug = resolved.slug;
+  }
   if (resolved.rewriteUrl !== null) {
     req.url = resolved.rewriteUrl;
   }
@@ -180,13 +240,15 @@ function reverseProxyMiddleware(req, res, next) {
 
 function handleUpgrade(req, socket, head) {
   const resolved = resolveTargetForRequest(req);
-  if (!resolved || resolved.notFoundSlug) {
+  if (!resolved || resolved.notFoundSlug || resolved.socketIoUnresolved) {
     socket.destroy();
     return;
   }
   if (resolved.rewriteUrl !== null) {
     req.url = resolved.rewriteUrl;
   }
+  if (typeof socket.setTimeout === 'function') socket.setTimeout(0);
+  if (typeof socket.setNoDelay === 'function') socket.setNoDelay(true);
   proxy.ws(req, socket, head, { target: resolved.targetUrl });
 }
 

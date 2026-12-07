@@ -375,6 +375,8 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
   const reqTxt = read('requirements.txt');
   const pyproject = read('pyproject.toml');
   const pipfile = read('Pipfile');
+  const envExample = read('.env.example');
+  const pyVersionFile = read('.python-version').trim() || read('runtime.txt').replace(/^python-/, '').trim();
   const combinedDeps = `${reqTxt}\n${pyproject}\n${pipfile}`.toLowerCase();
 
   const signals = [];
@@ -389,10 +391,10 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
     pm = 'poetry';
     installCommand = 'poetry install --no-interaction';
     signals.push('poetry');
-  } else if (has('Pipfile')) {
+  } else if (has('Pipfile.lock') || has('Pipfile')) {
     pm = 'pipenv';
     installCommand = 'pipenv install';
-    signals.push('Pipfile');
+    signals.push(has('Pipfile.lock') ? 'Pipfile.lock' : 'Pipfile');
   } else if (has('requirements.txt')) {
     pm = 'pip';
     installCommand = 'pip install -r requirements.txt';
@@ -407,10 +409,49 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
     signals.push('setup.py');
   }
 
-  const pyEntry = has('main.py') ? 'main.py' : has('app.py') ? 'app.py' : has('server.py') ? 'server.py' : has('wsgi.py') ? 'wsgi.py' : has('asgi.py') ? 'asgi.py' : 'main.py';
-  const entryModule = pyEntry.replace(/\.py$/, '');
-  const entryCode = read(pyEntry).toLowerCase();
+  // Entry-point discovery (root and common nested src/app directories)
+  const entryCandidates = [
+    'main.py',
+    'app.py',
+    'server.py',
+    'run.py',
+    'wsgi.py',
+    'asgi.py',
+    'worker.py',
+    'src/main.py',
+    'src/app.py',
+    'app/main.py',
+  ];
+  let pyEntry = entryCandidates.find((c) => has(c)) || '';
+  if (!pyEntry && projectDir && fs.existsSync(projectDir)) {
+    for (const c of entryCandidates) {
+      if (fs.existsSync(path.join(projectDir, c))) {
+        pyEntry = c;
+        break;
+      }
+    }
+  }
+
+  const effectiveEntry = pyEntry || 'app.py';
+  const entryModule = effectiveEntry.replace(/\.py$/, '').replace(/\//g, '.');
+  const entryCode = pyEntry ? read(pyEntry).toLowerCase() : '';
   const combinedAll = `${combinedDeps}\n${entryCode}`;
+
+  const requiredEnvVars = envExample
+    ? envExample
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith('#') && l.includes('='))
+        .map((l) => l.split('=')[0].trim())
+    : [];
+
+  let detectedPyVersion = '3.11';
+  if (/3\.(9|10|11|12|13)/.test(pyVersionFile)) {
+    detectedPyVersion = pyVersionFile.match(/3\.(?:9|10|11|12|13)/)[0];
+  } else {
+    const reqPyMatch = pyproject.match(/requires-python\s*=\s*["']>=?\s*(3\.\d+)/);
+    if (reqPyMatch) detectedPyVersion = reqPyMatch[1];
+  }
 
   const isMl = /torch|tensorflow|transformers|langchain|scikit-learn|opencv|yolo|llama/.test(combinedAll);
   const domain = isMl ? 'ai-ml' : 'backend';
@@ -418,7 +459,8 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
   const runtimes = getAvailableRuntimes();
   const termuxCompatibility = evaluateTermuxCompatibility('python', [combinedDeps], runtimes);
 
-  if (!installCommand) warnings.push('No requirements.txt or pyproject.toml found.');
+  if (!installCommand) warnings.push('No requirements.txt, pyproject.toml, or Pipfile found.');
+  if (!pyEntry) warnings.push('No Python entrypoint (app.py / main.py) found; verify Start Command manually.');
 
   if (combinedAll.includes('fastapi') || combinedAll.includes('uvicorn')) {
     signals.push('fastapi/uvicorn');
@@ -427,22 +469,23 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
       framework: 'fastapi',
       label: isMl ? 'FastAPI (AI/ML Service)' : 'FastAPI',
       domain,
-      confidence: 95,
+      confidence: pyEntry ? 96 : 86,
+      detectionReason: `Matched ${signals.join(', ')} with entrypoint ${effectiveEntry}.`,
       runtime: 'python',
-      runtimeVersion: '3.11',
+      runtimeVersion: detectedPyVersion,
       packageManager: pm,
       installCommand,
       buildCommand: '',
       startCommand: `uvicorn ${entryModule}:app --host 0.0.0.0 --port $PORT`,
       devCommand: `uvicorn ${entryModule}:app --reload`,
-      outputDirectory: '.',
-      entryPoint: pyEntry,
+      outputDirectory: '',
+      entryPoint: effectiveEntry,
       defaultPort: 8000,
       healthCheckPath: '/docs',
       isStatic: false,
       requiresWebSockets: combinedAll.includes('websocket'),
       requiresWorker: false,
-      requiredEnvVars: [],
+      requiredEnvVars,
       signals,
       warnings,
       termuxCompatibility,
@@ -457,21 +500,22 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
       label: 'Streamlit',
       domain: isMl ? 'ai-ml' : 'frontend',
       confidence: 95,
+      detectionReason: `Matched ${signals.join(', ')} with entrypoint ${effectiveEntry}.`,
       runtime: 'python',
-      runtimeVersion: '3.11',
+      runtimeVersion: detectedPyVersion,
       packageManager: pm,
       installCommand,
       buildCommand: '',
-      startCommand: `streamlit run ${pyEntry} --server.port $PORT --server.address 0.0.0.0 --server.headless true`,
-      devCommand: `streamlit run ${pyEntry}`,
-      outputDirectory: '.',
-      entryPoint: pyEntry,
+      startCommand: `streamlit run ${effectiveEntry} --server.port $PORT --server.address 0.0.0.0 --server.headless true`,
+      devCommand: `streamlit run ${effectiveEntry}`,
+      outputDirectory: '',
+      entryPoint: effectiveEntry,
       defaultPort: 8501,
       healthCheckPath: '/_stcore/health',
       isStatic: false,
       requiresWebSockets: true,
       requiresWorker: false,
-      requiredEnvVars: [],
+      requiredEnvVars,
       signals,
       warnings,
       termuxCompatibility,
@@ -486,21 +530,22 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
       label: 'Gradio',
       domain: 'ai-ml',
       confidence: 94,
+      detectionReason: `Matched ${signals.join(', ')} with entrypoint ${effectiveEntry}.`,
       runtime: 'python',
-      runtimeVersion: '3.11',
+      runtimeVersion: detectedPyVersion,
       packageManager: pm,
       installCommand,
       buildCommand: '',
-      startCommand: `${runtimes.pythonBin} ${pyEntry}`,
-      devCommand: `${runtimes.pythonBin} ${pyEntry}`,
-      outputDirectory: '.',
-      entryPoint: pyEntry,
+      startCommand: `python ${effectiveEntry}`,
+      devCommand: `python ${effectiveEntry}`,
+      outputDirectory: '',
+      entryPoint: effectiveEntry,
       defaultPort: 7860,
       healthCheckPath: '/',
       isStatic: false,
       requiresWebSockets: true,
       requiresWorker: false,
-      requiredEnvVars: [],
+      requiredEnvVars,
       signals,
       warnings,
       termuxCompatibility,
@@ -515,21 +560,22 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
       label: 'Django',
       domain: 'backend',
       confidence: 94,
+      detectionReason: `Matched ${signals.join(', ')}.`,
       runtime: 'python',
-      runtimeVersion: '3.11',
+      runtimeVersion: detectedPyVersion,
       packageManager: pm,
       installCommand,
-      buildCommand: `${runtimes.pythonBin} manage.py collectstatic --noinput`,
-      startCommand: `${runtimes.pythonBin} manage.py runserver 0.0.0.0:$PORT`,
-      devCommand: `${runtimes.pythonBin} manage.py runserver`,
-      outputDirectory: '.',
+      buildCommand: 'python manage.py collectstatic --noinput',
+      startCommand: 'python manage.py runserver 0.0.0.0:$PORT',
+      devCommand: 'python manage.py runserver',
+      outputDirectory: '',
       entryPoint: 'manage.py',
       defaultPort: 8000,
       healthCheckPath: '/',
       isStatic: false,
       requiresWebSockets: false,
       requiresWorker: false,
-      requiredEnvVars: ['DJANGO_SECRET_KEY'],
+      requiredEnvVars: requiredEnvVars.length ? requiredEnvVars : ['DJANGO_SECRET_KEY'],
       signals,
       warnings,
       termuxCompatibility,
@@ -545,23 +591,54 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
       label: 'Flask',
       domain,
       confidence: 93,
+      detectionReason: `Matched ${signals.join(', ')} with entrypoint ${effectiveEntry}.`,
       runtime: 'python',
-      runtimeVersion: '3.11',
+      runtimeVersion: detectedPyVersion,
       packageManager: pm,
       installCommand,
       buildCommand: '',
       startCommand: useGunicorn
         ? `gunicorn ${entryModule}:app --bind 0.0.0.0:$PORT`
-        : `${runtimes.pythonBin} ${pyEntry}`,
+        : `python ${effectiveEntry}`,
       devCommand: `flask --app ${entryModule} run`,
-      outputDirectory: '.',
-      entryPoint: pyEntry,
+      outputDirectory: '',
+      entryPoint: effectiveEntry,
       defaultPort: 5000,
       healthCheckPath: '/',
       isStatic: false,
       requiresWebSockets: combinedAll.includes('socketio'),
       requiresWorker: false,
-      requiredEnvVars: [],
+      requiredEnvVars,
+      signals,
+      warnings,
+      termuxCompatibility,
+    };
+  }
+
+  if (combinedAll.includes('celery') || combinedAll.includes('rq') || pyEntry === 'worker.py') {
+    signals.push('python-worker');
+    return {
+      language: 'python',
+      framework: 'python-worker',
+      label: 'Python Worker / Background',
+      domain: 'worker',
+      confidence: 88,
+      detectionReason: `Matched ${signals.join(', ')}.`,
+      runtime: 'python',
+      runtimeVersion: detectedPyVersion,
+      packageManager: pm,
+      installCommand,
+      buildCommand: '',
+      startCommand: combinedAll.includes('celery') ? `celery -A ${entryModule} worker --loglevel=info` : `python ${effectiveEntry}`,
+      devCommand: '',
+      outputDirectory: '',
+      entryPoint: effectiveEntry,
+      defaultPort: 8000,
+      healthCheckPath: '/',
+      isStatic: false,
+      requiresWebSockets: false,
+      requiresWorker: true,
+      requiredEnvVars,
       signals,
       warnings,
       termuxCompatibility,
@@ -571,26 +648,27 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
   return {
     language: 'python',
     framework: 'python',
-    label: isMl ? 'Python AI/ML App' : 'Python Application',
+    label: isMl ? 'Python (AI/ML Custom)' : 'Python (Custom)',
     domain,
-    confidence: 75,
+    confidence: pyEntry ? 84 : 65,
+    detectionReason: `Matched Python manifest (${signals.join(', ') || 'Python files'}).`,
     runtime: 'python',
-    runtimeVersion: '3.11',
+    runtimeVersion: detectedPyVersion,
     packageManager: pm,
     installCommand,
     buildCommand: '',
-    startCommand: has(pyEntry) ? `${runtimes.pythonBin} ${pyEntry}` : '',
+    startCommand: pyEntry ? `python ${pyEntry}` : '',
     devCommand: '',
-    outputDirectory: '.',
-    entryPoint: pyEntry,
+    outputDirectory: '',
+    entryPoint: pyEntry || 'app.py',
     defaultPort: 8000,
     healthCheckPath: '/',
     isStatic: false,
     requiresWebSockets: false,
-    requiresWorker: combinedAll.includes('celery'),
-    requiredEnvVars: [],
+    requiresWorker: false,
+    requiredEnvVars,
     signals,
-    warnings: has(pyEntry) ? warnings : [...warnings, 'No Python entrypoint (main.py / app.py) detected; specify Start Command manually.'],
+    warnings,
     termuxCompatibility,
   };
 }
@@ -669,10 +747,16 @@ function detectFrameworkFromFiles(projectDir, options = {}) {
     filesSet.has('requirements.txt') ||
     filesSet.has('pyproject.toml') ||
     filesSet.has('Pipfile') ||
+    filesSet.has('Pipfile.lock') ||
+    filesSet.has('poetry.lock') ||
+    filesSet.has('uv.lock') ||
     filesSet.has('manage.py') ||
     filesSet.has('setup.py') ||
     filesSet.has('app.py') ||
-    filesSet.has('main.py')
+    filesSet.has('main.py') ||
+    filesSet.has('worker.py') ||
+    fs.existsSync(path.join(projectDir, 'src', 'app.py')) ||
+    fs.existsSync(path.join(projectDir, 'src', 'main.py'))
   ) {
     return detectPythonProject(projectDir, filesSet);
   }
@@ -999,21 +1083,43 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
 
   const reqTxt = await fetchRawGitHubFile(owner, repo, branch, 'requirements.txt', token);
   const pyproject = await fetchRawGitHubFile(owner, repo, branch, 'pyproject.toml', token);
-  if (reqTxt !== null || pyproject !== null || filesSet.has('manage.py') || filesSet.has('app.py') || filesSet.has('main.py')) {
+  const pipfile = await fetchRawGitHubFile(owner, repo, branch, 'Pipfile', token);
+  if (
+    reqTxt !== null ||
+    pyproject !== null ||
+    pipfile !== null ||
+    filesSet.has('Pipfile.lock') ||
+    filesSet.has('poetry.lock') ||
+    filesSet.has('uv.lock') ||
+    filesSet.has('manage.py') ||
+    filesSet.has('app.py') ||
+    filesSet.has('main.py') ||
+    filesSet.has('worker.py')
+  ) {
     if (reqTxt !== null) filesSet.add('requirements.txt');
     if (pyproject !== null) filesSet.add('pyproject.toml');
+    if (pipfile !== null) filesSet.add('Pipfile');
     const pyMain = await fetchRawGitHubFile(owner, repo, branch, 'main.py', token);
     const pyApp = await fetchRawGitHubFile(owner, repo, branch, 'app.py', token);
+    const pySrcMain = pyMain === null && pyApp === null ? await fetchRawGitHubFile(owner, repo, branch, 'src/main.py', token) : null;
+    const pySrcApp = pyMain === null && pyApp === null ? await fetchRawGitHubFile(owner, repo, branch, 'src/app.py', token) : null;
+    const envEx = await fetchRawGitHubFile(owner, repo, branch, '.env.example', token);
     if (pyMain !== null) filesSet.add('main.py');
     if (pyApp !== null) filesSet.add('app.py');
+    if (pySrcMain !== null) filesSet.add('src/main.py');
+    if (pySrcApp !== null) filesSet.add('src/app.py');
     return {
       detected: true,
       source: 'github-api',
       ...detectPythonProject(null, filesSet, {
         'requirements.txt': reqTxt || '',
         'pyproject.toml': pyproject || '',
+        Pipfile: pipfile || '',
         'main.py': pyMain || '',
         'app.py': pyApp || '',
+        'src/main.py': pySrcMain || '',
+        'src/app.py': pySrcApp || '',
+        '.env.example': envEx || '',
       }),
     };
   }

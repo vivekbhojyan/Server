@@ -120,6 +120,7 @@ router.post('/', async (req, res) => {
       rootDirectory: String(body.rootDirectory || '.').trim() || '.',
       framework: String(body.framework || 'auto').trim(),
       nodeVersion: String(body.nodeVersion || '20.x').trim(),
+      pythonVersion: String(body.pythonVersion || '3.11').trim(),
       packageManager: String(body.packageManager || '').trim(),
       installCommand: body.installCommand !== undefined ? String(body.installCommand).trim() : null,
       buildCommand: body.buildCommand !== undefined ? String(body.buildCommand).trim() : null,
