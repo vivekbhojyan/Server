@@ -6,5 +6,8 @@ ingress:
   # Platform API
   - hostname: api.apps.example.com
     service: http://127.0.0.1:3001
+  # Project: Server (0dfb916e-de7e-4186-b490-9de90e276b3c)
+  - hostname: server.apps.example.com
+    service: http://127.0.0.1:4100
   # Catch-all
   - service: http_status:404

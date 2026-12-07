@@ -19,11 +19,146 @@
       "createdAt": "2026-12-06T18:51:39.729Z"
     }
   ],
-  "projects": [],
-  "deployments": [],
+  "projects": [
+    {
+      "id": "0dfb916e-de7e-4186-b490-9de90e276b3c",
+      "userId": "78585370-ecd1-4039-b273-962479b9ad1f",
+      "name": "Server",
+      "slug": "server",
+      "repoUrl": "https://github.com/vivekbhojyan/Server",
+      "branch": "main",
+      "rootDirectory": "frontend",
+      "framework": "vite",
+      "nodeVersion": "20.x",
+      "packageManager": "npm",
+      "installCommand": "npm install",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist",
+      "startCommand": "",
+      "requestedPort": null,
+      "port": 4100,
+      "environment": "production",
+      "customDomain": "",
+      "status": "live",
+      "publicUrl": "http://127.0.0.1:3001/apps/server/",
+      "lastDeploymentId": "95053c99-3ccc-4bd6-82a5-8623905670b8",
+      "createdAt": "2026-12-06T19:47:35.569Z",
+      "updatedAt": "2026-12-06T19:48:10.462Z"
+    }
+  ],
+  "deployments": [
+    {
+      "id": "95053c99-3ccc-4bd6-82a5-8623905670b8",
+      "projectId": "0dfb916e-de7e-4186-b490-9de90e276b3c",
+      "userId": "78585370-ecd1-4039-b273-962479b9ad1f",
+      "status": "live",
+      "branch": "main",
+      "commitSha": "",
+      "commitMessage": "",
+      "steps": [
+        {
+          "name": "Validate configuration",
+          "status": "done",
+          "detail": "vivekbhojyan/Server@main",
+          "updatedAt": "2026-12-06T19:47:35.628Z"
+        },
+        {
+          "name": "Clone repository",
+          "status": "done",
+          "detail": "Cloned",
+          "updatedAt": "2026-12-06T19:47:39.799Z"
+        },
+        {
+          "name": "Detect framework",
+          "status": "done",
+          "detail": "React + Vite (npm)",
+          "updatedAt": "2026-12-06T19:47:39.834Z"
+        },
+        {
+          "name": "Install dependencies",
+          "status": "done",
+          "detail": "",
+          "updatedAt": "2026-12-06T19:48:01.473Z"
+        },
+        {
+          "name": "Build application",
+          "status": "done",
+          "detail": "",
+          "updatedAt": "2026-12-06T19:48:09.936Z"
+        },
+        {
+          "name": "Validate output",
+          "status": "done",
+          "detail": "dist",
+          "updatedAt": "2026-12-06T19:48:09.944Z"
+        },
+        {
+          "name": "Allocate port & start",
+          "status": "done",
+          "detail": "Port 4100 (supervisor)",
+          "updatedAt": "2026-12-06T19:48:10.370Z"
+        },
+        {
+          "name": "Health check",
+          "status": "done",
+          "detail": "HTTP 200 OK",
+          "updatedAt": "2026-12-06T19:48:10.439Z"
+        },
+        {
+          "name": "Publish route",
+          "status": "done",
+          "detail": "http://127.0.0.1:3001/apps/server/",
+          "updatedAt": "2026-12-06T19:48:10.485Z"
+        }
+      ],
+      "logs": [
+        "[2026-12-06T19:47:35.643Z] Validated repository https://github.com/vivekbhojyan/Server (branch: main)",
+        "[2026-12-06T19:47:35.671Z] Cloning https://github.com/vivekbhojyan/Server.git into isolated workspace...",
+        "[2026-12-06T19:47:35.828Z] Cloning into '.'...",
+        "[2026-12-06T19:47:39.839Z] Framework: React + Vite | PM: npm | Output: dist",
+        "[2026-12-06T19:47:39.851Z] Running install: npm install",
+        "[2026-12-06T19:48:01.418Z] added 114 packages, and audited 121 packages in 19s",
+        "[2026-12-06T19:48:01.424Z] 20 packages are looking for funding",
+        "[2026-12-06T19:48:01.424Z]   run `npm fund` for details",
+        "[2026-12-06T19:48:01.424Z] found 0 vulnerabilities",
+        "[2026-12-06T19:48:01.715Z] Running build: npm run build",
+        "[2026-12-06T19:48:02.353Z] > build-server-dashboard@1.0.0 build",
+        "[2026-12-06T19:48:02.353Z] > tsc -b && vite build",
+        "[2026-12-06T19:48:05.815Z] \u001b[36mvite v6.4.6 \u001b[32mbuilding for production...\u001b[36m\u001b[39m",
+        "[2026-12-06T19:48:05.909Z] transforming...",
+        "[2026-12-06T19:48:09.386Z] \u001b[32m✓\u001b[39m 1662 modules transformed.",
+        "[2026-12-06T19:48:09.563Z] rendering chunks...",
+        "[2026-12-06T19:48:09.576Z] computing gzip size...",
+        "[2026-12-06T19:48:09.589Z] \u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.56 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.37 kB\u001b[22m",
+        "[2026-12-06T19:48:09.595Z] \u001b[2mdist/\u001b[22m\u001b[35massets/index-BbksdSa5.css  \u001b[39m\u001b[1m\u001b[2m 27.50 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  5.67 kB\u001b[22m",
+        "[2026-12-06T19:48:09.595Z] \u001b[2mdist/\u001b[22m\u001b[36massets/index-C1mfURJM.js   \u001b[39m\u001b[1m\u001b[2m321.88 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 98.47 kB\u001b[22m",
+        "[2026-12-06T19:48:09.595Z] \u001b[32m✓ built in 3.73s\u001b[39m",
+        "[2026-12-06T19:48:09.954Z] Allocated isolated port 4100",
+        "[2026-12-06T19:48:10.392Z] Probing http://127.0.0.1:4100/ for readiness...",
+        "[2026-12-06T19:48:10.495Z] Deployment LIVE at http://127.0.0.1:3001/apps/server/ in 34.9s"
+      ],
+      "publicUrl": "http://127.0.0.1:3001/apps/server/",
+      "port": 4100,
+      "error": null,
+      "createdAt": "2026-12-06T19:47:35.591Z",
+      "finishedAt": "2026-12-06T19:48:10.474Z",
+      "durationMs": 34860
+    }
+  ],
   "envVars": [],
   "approvedRepos": [],
   "auditLogs": [
+    {
+      "id": "d93b154c-1c9c-436e-a0e2-191ce6d6c9b8",
+      "userId": "78585370-ecd1-4039-b273-962479b9ad1f",
+      "action": "project.create",
+      "details": {
+        "projectId": "0dfb916e-de7e-4186-b490-9de90e276b3c",
+        "slug": "server",
+        "repoUrl": "https://github.com/vivekbhojyan/Server"
+      },
+      "createdAt": "2026-12-06T19:47:35.581Z"
+    },
     {
       "id": "b0679f0e-b570-4410-9ed9-b10429293178",
       "userId": "78585370-ecd1-4039-b273-962479b9ad1f",
@@ -56,7 +191,7 @@
     "postgresConfigured": false,
     "postgresConnected": false,
     "lastSyncAt": null,
-    "pendingEvents": 5,
+    "pendingEvents": 49,
     "lastError": null
   }
 }
