@@ -18,6 +18,7 @@ import {
 import { api, getSseUrl } from '../api/client';
 import type { Deployment, EnvVar, Project } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
+import { LogViewer } from '../components/LogViewer';
 
 type Tab = 'overview' | 'logs' | 'env' | 'history' | 'domains' | 'settings';
 
@@ -79,22 +80,34 @@ export function ProjectDetailPage() {
 
   const handleRedeploy = async () => {
     if (!id) return;
-    const res = await api.post<{ deployment: Deployment }>(`/projects/${id}/deploy`);
-    navigate(`/deployments/${res.data.deployment.id}`);
+    try {
+      const res = await api.post<{ deployment: Deployment }>(`/projects/${id}/deploy`);
+      navigate(`/deployments/${res.data.deployment.id}`);
+    } catch (err: any) {
+      setMsg(err?.response?.data?.error || 'Failed to start deployment.');
+    }
   };
 
   const handleStop = async () => {
     if (!id) return;
-    await api.post(`/projects/${id}/stop`);
-    await loadProject();
+    try {
+      await api.post(`/projects/${id}/stop`);
+      await loadProject();
+    } catch (err: any) {
+      setMsg(err?.response?.data?.error || 'Failed to stop application.');
+    }
   };
 
   const handleRestart = async () => {
     if (!id) return;
-    await api.post(`/projects/${id}/restart`);
-    setMsg('Application restarted.');
-    await loadProject();
-    setTimeout(() => setMsg(''), 3000);
+    try {
+      await api.post(`/projects/${id}/restart`);
+      setMsg('Application restarted.');
+      await loadProject();
+      setTimeout(() => setMsg(''), 3000);
+    } catch (err: any) {
+      setMsg(err?.response?.data?.error || 'Failed to restart application.');
+    }
   };
 
   const handleDelete = async () => {
@@ -280,20 +293,12 @@ export function ProjectDetailPage() {
       )}
 
       {tab === 'logs' && (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 h-[420px] flex flex-col">
-          <div className="text-xs font-semibold text-zinc-400 mb-2">LIVE RUNTIME LOGS (SSE)</div>
-          <div className="flex-1 overflow-y-auto font-mono text-xs text-zinc-300 space-y-1">
-            {runtimeLogs.length === 0 ? (
-              <div className="text-zinc-600">No runtime log output recorded yet.</div>
-            ) : (
-              runtimeLogs.map((l, i) => (
-                <div key={i} className="whitespace-pre-wrap break-all">
-                  {l}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        <LogViewer
+          lines={runtimeLogs}
+          title="LIVE RUNTIME LOGS (SSE)"
+          emptyText="No runtime log output recorded yet."
+          heightClass="h-[420px]"
+        />
       )}
 
       {tab === 'env' && (

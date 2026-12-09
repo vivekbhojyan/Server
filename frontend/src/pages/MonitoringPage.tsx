@@ -6,12 +6,16 @@ import type { SystemMetrics } from '../types';
 export function MonitoringPage() {
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const load = async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await api.get<SystemMetrics>('/system/metrics');
       setMetrics(res.data);
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Could not load Redmi 9i telemetry.');
     } finally {
       setLoading(false);
     }
@@ -25,6 +29,20 @@ export function MonitoringPage() {
 
   if (loading && !metrics) {
     return <div className="text-sm text-zinc-400">Loading Redmi 9i telemetry...</div>;
+  }
+  if (error && !metrics) {
+    return (
+      <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-5 text-sm text-red-300 flex items-center justify-between gap-4">
+        <span>{error}</span>
+        <button
+          type="button"
+          onClick={load}
+          className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs font-medium hover:bg-red-500/20"
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
   if (!metrics) return null;
 

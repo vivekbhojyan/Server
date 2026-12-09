@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Ban, CheckCircle2, Circle, ExternalLink, Loader2, RotateCcw, SkipForward, XCircle } from 'lucide-react';
 import { api, getSseUrl } from '../api/client';
 import type { Deployment } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
+import { LogViewer } from '../components/LogViewer';
 
 const TERMINAL_STATES = new Set([
   'LIVE',
@@ -26,7 +27,6 @@ export function DeploymentProgressPage() {
   const [logs, setLogs] = useState<string[]>([]);
   const [cancelling, setCancelling] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const logEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -123,10 +123,6 @@ export function DeploymentProgressPage() {
       es.close();
     };
   }, [id]);
-
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [logs]);
 
   const handleCancel = async () => {
     if (!id) return;
@@ -257,25 +253,18 @@ export function DeploymentProgressPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-2 rounded-2xl border border-zinc-800 bg-zinc-950 p-4 flex flex-col h-[460px]">
-          <div className="text-xs font-semibold text-zinc-400 mb-2 flex items-center justify-between">
-            <span>LIVE BUILD LOGS (SSE + POLLING SYNC)</span>
-            {deployment.durationMs && (
-              <span className="text-emerald-400">{(deployment.durationMs / 1000).toFixed(1)}s</span>
-            )}
-          </div>
-          <div className="flex-1 overflow-y-auto font-mono text-xs text-zinc-300 space-y-1 pr-2">
-            {logs.length === 0 ? (
-              <div className="text-zinc-600">Waiting for build output...</div>
-            ) : (
-              logs.map((line, i) => (
-                <div key={i} className="whitespace-pre-wrap break-all leading-relaxed">
-                  {line}
-                </div>
-              ))
-            )}
-            <div ref={logEndRef} />
-          </div>
+        <div className="lg:col-span-2">
+          <LogViewer
+            lines={logs}
+            title="LIVE BUILD LOGS (SSE + POLLING SYNC)"
+            emptyText="Waiting for build output..."
+            heightClass="h-[460px]"
+            rightSlot={
+              deployment.durationMs ? (
+                <span className="text-emerald-400">{(deployment.durationMs / 1000).toFixed(1)}s</span>
+              ) : undefined
+            }
+          />
         </div>
       </div>
     </div>
