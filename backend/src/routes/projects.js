@@ -49,7 +49,7 @@ router.post('/preflight', async (req, res) => {
 // Auto-detect framework from GitHub repo URL + branch
 router.post('/detect', async (req, res) => {
   try {
-    const { repoUrl, branch = 'main', githubToken = '' } = req.body || {};
+    const { repoUrl, branch = 'main', githubToken = '', rootDirectory = '.' } = req.body || {};
     const repoCheck = validateGitHubRepoUrl(repoUrl);
     if (!repoCheck.valid) {
       return res.status(400).json({ error: repoCheck.error });
@@ -58,7 +58,13 @@ router.post('/detect', async (req, res) => {
     if (!branchCheck.valid) {
       return res.status(400).json({ error: branchCheck.error });
     }
-    const detected = await detectFromGitHubRemote(repoCheck.owner, repoCheck.repo, branchCheck.branch, githubToken);
+    const detected = await detectFromGitHubRemote(
+      repoCheck.owner,
+      repoCheck.repo,
+      branchCheck.branch,
+      githubToken,
+      rootDirectory
+    );
     res.json({
       ...detected,
       suggestedName: repoCheck.repo,

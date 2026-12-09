@@ -28,7 +28,6 @@ export function NewProjectPage() {
   const [port, setPort] = useState('');
   const [environment, setEnvironment] = useState('production');
   const [customDomain, setCustomDomain] = useState('');
-  const [githubToken, setGithubToken] = useState('');
   const [envVars, setEnvVars] = useState<EnvPair[]>([]);
 
   const [detecting, setDetecting] = useState(false);
@@ -52,9 +51,11 @@ export function NewProjectPage() {
     setDetectionReason('');
     setDetecting(true);
     try {
-      const res = await api.post('/projects/detect', { repoUrl, branch, githubToken });
+      const res = await api.post('/projects/detect', { repoUrl, branch, rootDirectory });
       const d = res.data;
       if (!name && d.suggestedName) setName(d.suggestedName);
+      if (d.detectedBranch) setBranch(d.detectedBranch);
+      if (d.rootDirectory) setRootDirectory(d.rootDirectory);
       setFramework(d.framework || 'other');
       setPackageManager(d.packageManager || (d.language === 'python' ? 'pip' : 'npm'));
       if (d.language === 'python' && d.runtimeVersion) {
@@ -97,7 +98,6 @@ export function NewProjectPage() {
         buildCommand: buildCommand.trim(),
         startCommand: startCommand.trim(),
         port: port ? Number(port) : null,
-        githubToken: githubToken.trim(),
       });
       setPreflight(res.data);
     } catch (err: any) {
@@ -135,7 +135,6 @@ export function NewProjectPage() {
         port: port ? Number(port) : null,
         environment,
         customDomain: customDomain.trim(),
-        githubToken: githubToken.trim(),
         envVars: cleanEnv,
         deployNow: true,
       });
@@ -171,7 +170,7 @@ export function NewProjectPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} aria-labelledby="deploy-form-heading" className="space-y-6">
+      <form onSubmit={handleSubmit} autoComplete="off" aria-labelledby="deploy-form-heading" className="space-y-6">
         {/* Source Repository */}
         <fieldset className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 space-y-4">
           <legend className="px-2 text-sm font-semibold text-emerald-300">Source Repository</legend>
@@ -479,7 +478,10 @@ export function NewProjectPage() {
                 id="customDomain"
                 name="customDomain"
                 type="text"
-                placeholder="app.example.com"
+                autoComplete="off"
+                data-lpignore="true"
+                data-form-type="other"
+                placeholder="app.vivekbhojyan.dpdns.org"
                 value={customDomain}
                 onChange={(e) => setCustomDomain(e.target.value)}
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-white"
@@ -507,6 +509,7 @@ export function NewProjectPage() {
               />
               <input
                 type="password"
+                autoComplete="new-password"
                 aria-label={`Environment variable value ${idx + 1}`}
                 placeholder="Value"
                 value={row.value}
@@ -532,21 +535,6 @@ export function NewProjectPage() {
             <Plus className="h-3.5 w-3.5" />
             Add Variable
           </button>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="githubToken" className="text-sm font-medium text-zinc-200">
-              Private Repository Token (Optional PAT)
-            </label>
-            <input
-              id="githubToken"
-              name="githubToken"
-              type="password"
-              autoComplete="off"
-              placeholder="ghp_... (only needed for private GitHub repositories)"
-              value={githubToken}
-              onChange={(e) => setGithubToken(e.target.value)}
-              className="rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm font-mono text-white"
-            />
-          </div>
         </fieldset>
 
         {preflight && (

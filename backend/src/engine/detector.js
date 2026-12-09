@@ -506,7 +506,7 @@ function detectPythonProject(projectDir, filesSet = null, fileContents = {}) {
       packageManager: pm,
       installCommand,
       buildCommand: '',
-      startCommand: `streamlit run ${effectiveEntry} --server.port $PORT --server.address 0.0.0.0 --server.headless true`,
+      startCommand: `streamlit run ${effectiveEntry} --server.port $PORT --server.address 127.0.0.1 --server.headless true`,
       devCommand: `streamlit run ${effectiveEntry}`,
       outputDirectory: '',
       entryPoint: effectiveEntry,
@@ -1030,7 +1030,10 @@ function detectFrameworkFromFiles(projectDir, options = {}) {
 
 async function fetchRawGitHubFile(owner, repo, branch, filePath, token = '') {
   const url = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${filePath}`;
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const headers = {
+    'User-Agent': 'Build-Server-Detector/1.0',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -1043,29 +1046,35 @@ async function fetchRawGitHubFile(owner, repo, branch, filePath, token = '') {
   }
 }
 
-async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') {
-  const headers = { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-  let rootFiles = [];
+async function fetchGitHubDir(owner, repo, branch, dirPath = '', token = '') {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'Build-Server-Detector/1.0',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+  const suffix = dirPath ? `/${dirPath}` : '';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents?ref=${encodeURIComponent(branch)}`, {
-      signal: controller.signal,
-      headers,
-    });
+    const res = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/contents${suffix}?ref=${encodeURIComponent(branch)}`,
+      { signal: controller.signal, headers }
+    );
     clearTimeout(timer);
-    if (res.ok) {
-      const items = await res.json();
-      if (Array.isArray(items)) {
-        rootFiles = items.map((i) => i.name);
-      }
-    }
+    if (!res.ok) return { ok: false, status: res.status, items: [] };
+    const items = await res.json();
+    return { ok: true, status: res.status, items: Array.isArray(items) ? items : [] };
   } catch {
-    // fallback to direct raw fetch below
+    clearTimeout(timer);
+    return { ok: false, status: 0, items: [] };
   }
+}
 
-  const filesSet = new Set(rootFiles);
-  const pkgRaw = await fetchRawGitHubFile(owner, repo, branch, 'package.json', token);
+async function detectRemoteInDir(owner, repo, branch, subDir, filesSet, token) {
+  const prefix = subDir ? `${subDir.replace(/^\/+|\/+$/g, '')}/` : '';
+  const join = (f) => `${prefix}${f}`;
+
+  const pkgRaw = await fetchRawGitHubFile(owner, repo, branch, join('package.json'), token);
   if (pkgRaw) {
     try {
       const pkg = JSON.parse(pkgRaw);
@@ -1074,6 +1083,8 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
       return {
         detected: true,
         source: 'github-api',
+        rootDirectory: subDir || '.',
+        detectedBranch: branch,
         ...detectNodeProject(pkg, pm, filesSet, null),
       };
     } catch {
@@ -1081,9 +1092,9 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
     }
   }
 
-  const reqTxt = await fetchRawGitHubFile(owner, repo, branch, 'requirements.txt', token);
-  const pyproject = await fetchRawGitHubFile(owner, repo, branch, 'pyproject.toml', token);
-  const pipfile = await fetchRawGitHubFile(owner, repo, branch, 'Pipfile', token);
+  const reqTxt = await fetchRawGitHubFile(owner, repo, branch, join('requirements.txt'), token);
+  const pyproject = await fetchRawGitHubFile(owner, repo, branch, join('pyproject.toml'), token);
+  const pipfile = await fetchRawGitHubFile(owner, repo, branch, join('Pipfile'), token);
   if (
     reqTxt !== null ||
     pyproject !== null ||
@@ -1099,11 +1110,11 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
     if (reqTxt !== null) filesSet.add('requirements.txt');
     if (pyproject !== null) filesSet.add('pyproject.toml');
     if (pipfile !== null) filesSet.add('Pipfile');
-    const pyMain = await fetchRawGitHubFile(owner, repo, branch, 'main.py', token);
-    const pyApp = await fetchRawGitHubFile(owner, repo, branch, 'app.py', token);
-    const pySrcMain = pyMain === null && pyApp === null ? await fetchRawGitHubFile(owner, repo, branch, 'src/main.py', token) : null;
-    const pySrcApp = pyMain === null && pyApp === null ? await fetchRawGitHubFile(owner, repo, branch, 'src/app.py', token) : null;
-    const envEx = await fetchRawGitHubFile(owner, repo, branch, '.env.example', token);
+    const pyMain = await fetchRawGitHubFile(owner, repo, branch, join('main.py'), token);
+    const pyApp = await fetchRawGitHubFile(owner, repo, branch, join('app.py'), token);
+    const pySrcMain = pyMain === null && pyApp === null ? await fetchRawGitHubFile(owner, repo, branch, join('src/main.py'), token) : null;
+    const pySrcApp = pyMain === null && pyApp === null ? await fetchRawGitHubFile(owner, repo, branch, join('src/app.py'), token) : null;
+    const envEx = await fetchRawGitHubFile(owner, repo, branch, join('.env.example'), token);
     if (pyMain !== null) filesSet.add('main.py');
     if (pyApp !== null) filesSet.add('app.py');
     if (pySrcMain !== null) filesSet.add('src/main.py');
@@ -1111,6 +1122,8 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
     return {
       detected: true,
       source: 'github-api',
+      rootDirectory: subDir || '.',
+      detectedBranch: branch,
       ...detectPythonProject(null, filesSet, {
         'requirements.txt': reqTxt || '',
         'pyproject.toml': pyproject || '',
@@ -1124,10 +1137,12 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
     };
   }
 
-  if (filesSet.has('go.mod') || (await fetchRawGitHubFile(owner, repo, branch, 'go.mod', token)) !== null) {
+  if (filesSet.has('go.mod') || (await fetchRawGitHubFile(owner, repo, branch, join('go.mod'), token)) !== null) {
     return {
       detected: true,
       source: 'github-api',
+      rootDirectory: subDir || '.',
+      detectedBranch: branch,
       language: 'go',
       framework: 'go',
       label: 'Go Service',
@@ -1146,11 +1161,13 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
     };
   }
 
-  const htmlRaw = await fetchRawGitHubFile(owner, repo, branch, 'index.html', token);
+  const htmlRaw = await fetchRawGitHubFile(owner, repo, branch, join('index.html'), token);
   if (htmlRaw !== null) {
     return {
       detected: true,
       source: 'github-index-html',
+      rootDirectory: subDir || '.',
+      detectedBranch: branch,
       language: 'html/css/js',
       framework: 'static',
       label: 'Static HTML / CSS / JS',
@@ -1169,9 +1186,75 @@ async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '') 
     };
   }
 
+  return null;
+}
+
+async function detectFromGitHubRemote(owner, repo, branch = 'main', token = '', rootDirectory = '.') {
+  let effectiveBranch = branch || 'main';
+  const cleanRoot = (rootDirectory || '.').replace(/^\/+|\/+$/g, '');
+  const targetSub = cleanRoot === '.' ? '' : cleanRoot;
+
+  let dirRes = await fetchGitHubDir(owner, repo, effectiveBranch, targetSub, token);
+  if (!dirRes.ok && (dirRes.status === 404 || dirRes.items.length === 0)) {
+    try {
+      const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'Build-Server-Detector/1.0',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (repoRes.ok) {
+        const repoJson = await repoRes.json();
+        if (repoJson.default_branch && repoJson.default_branch !== effectiveBranch) {
+          effectiveBranch = repoJson.default_branch;
+          dirRes = await fetchGitHubDir(owner, repo, effectiveBranch, targetSub, token);
+        }
+      }
+    } catch {
+      // ignore fallback error
+    }
+  }
+
+  const rootFiles = dirRes.items.map((i) => i.name);
+  const filesSet = new Set(rootFiles);
+  const direct = await detectRemoteInDir(owner, repo, effectiveBranch, targetSub, filesSet, token);
+  if (direct) return direct;
+
+  // Monorepo / subfolder fallback when root has no manifest (works even if GitHub API is rate-limited)
+  if (!targetSub) {
+    const apiDirs = dirRes.items.filter((i) => i.type === 'dir').map((i) => i.name);
+    const candidateSubs =
+      apiDirs.length > 0
+        ? ['backend', 'server', 'api', 'frontend', 'client', 'web', 'app'].filter((d) => apiDirs.includes(d))
+        : ['backend', 'server', 'api', 'frontend', 'client', 'web', 'app'];
+    const branchesToTry = dirRes.ok ? [effectiveBranch] : Array.from(new Set([effectiveBranch, 'main', 'master']));
+
+    for (const br of branchesToTry) {
+      if (br !== effectiveBranch) {
+        const rootTry = await detectRemoteInDir(owner, repo, br, '', new Set(), token);
+        if (rootTry) return rootTry;
+      }
+      for (const sub of candidateSubs) {
+        const subRes = dirRes.ok ? await fetchGitHubDir(owner, repo, br, sub, token) : { items: [] };
+        const subSet = new Set(subRes.items.map((i) => i.name));
+        const found = await detectRemoteInDir(owner, repo, br, sub, subSet, token);
+        if (found) {
+          found.warnings = [
+            ...(found.warnings || []),
+            `Detected inside subfolder "${sub}/". Root Directory has been set to "${sub}".`,
+          ];
+          return found;
+        }
+      }
+    }
+  }
+
   return {
     detected: false,
     source: 'default',
+    rootDirectory: cleanRoot || '.',
+    detectedBranch: effectiveBranch,
     language: 'unknown',
     framework: 'other',
     label: 'Custom / Unrecognized Repository',

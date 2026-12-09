@@ -448,8 +448,11 @@ export function ProjectDetailPage() {
                 </label>
                 <input
                   id="customDomainEdit"
+                  name="customDomain"
                   type="text"
-                  placeholder="app.yourdomain.com"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  placeholder="app.vivekbhojyan.dpdns.org"
                   value={customDomain}
                   onChange={(e) => setCustomDomain(e.target.value)}
                   className="rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-white"
