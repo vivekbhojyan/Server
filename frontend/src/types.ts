@@ -25,11 +25,13 @@ export interface Project {
   rootDirectory: string;
   framework: string;
   nodeVersion: string;
+  pythonVersion?: string;
   packageManager: string;
   installCommand: string | null;
   buildCommand: string | null;
   outputDirectory: string;
   startCommand: string | null;
+  healthCheckPath?: string;
   port: number | null;
   environment: string;
   customDomain: string;

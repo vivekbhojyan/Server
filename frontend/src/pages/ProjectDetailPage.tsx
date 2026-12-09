@@ -35,22 +35,37 @@ export function ProjectDetailPage() {
   const [newEnvVal, setNewEnvVal] = useState('');
   const [runtimeLogs, setRuntimeLogs] = useState<string[]>([]);
   const [customDomain, setCustomDomain] = useState('');
+  const [projectName, setProjectName] = useState('');
   const [branch, setBranch] = useState('');
+  const [rootDirectory, setRootDirectory] = useState('.');
+  const [framework, setFramework] = useState('auto');
+  const [packageManager, setPackageManager] = useState('npm');
+  const [installCommand, setInstallCommand] = useState('');
   const [buildCommand, setBuildCommand] = useState('');
-  const [startCommand, setStartCommand] = useState('');
   const [outputDirectory, setOutputDirectory] = useState('');
+  const [startCommand, setStartCommand] = useState('');
+  const [healthCheckPath, setHealthCheckPath] = useState('/');
+  const [environment, setEnvironment] = useState('production');
   const [msg, setMsg] = useState('');
 
   const loadProject = async () => {
     if (!id) return;
     const res = await api.get<{ project: Project; deployments: Deployment[] }>(`/projects/${id}`);
-    setProject(res.data.project);
+    const p = res.data.project;
+    setProject(p);
     setDeployments(res.data.deployments);
-    setCustomDomain(res.data.project.customDomain || '');
-    setBranch(res.data.project.branch || 'main');
-    setBuildCommand(res.data.project.buildCommand || '');
-    setStartCommand(res.data.project.startCommand || '');
-    setOutputDirectory(res.data.project.outputDirectory || '.');
+    setProjectName(p.name || '');
+    setCustomDomain(p.customDomain || '');
+    setBranch(p.branch || 'main');
+    setRootDirectory(p.rootDirectory || '.');
+    setFramework(p.framework || 'auto');
+    setPackageManager(p.packageManager || 'npm');
+    setInstallCommand(p.installCommand || '');
+    setBuildCommand(p.buildCommand || '');
+    setOutputDirectory(p.outputDirectory || '.');
+    setStartCommand(p.startCommand || '');
+    setHealthCheckPath(p.healthCheckPath || '/');
+    setEnvironment(p.environment || 'production');
   };
 
   const loadEnv = async (reveal = revealEnv) => {
@@ -119,35 +134,54 @@ export function ProjectDetailPage() {
   const handleAddEnv = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!id || !newEnvKey.trim()) return;
-    await api.put(`/projects/${id}/env`, {
-      key: newEnvKey.trim().toUpperCase(),
-      value: newEnvVal,
-      environment: project?.environment || 'production',
-    });
-    setNewEnvKey('');
-    setNewEnvVal('');
-    await loadEnv(revealEnv);
+    try {
+      await api.put(`/projects/${id}/env`, {
+        key: newEnvKey.trim().toUpperCase(),
+        value: newEnvVal,
+        environment: environment || project?.environment || 'production',
+      });
+      setNewEnvKey('');
+      setNewEnvVal('');
+      await loadEnv(revealEnv);
+    } catch (err: any) {
+      setMsg(err?.response?.data?.error || 'Failed to save environment variable.');
+    }
   };
 
   const handleDeleteEnv = async (envId: string) => {
     if (!id) return;
-    await api.delete(`/projects/${id}/env/${envId}`);
-    await loadEnv(revealEnv);
+    try {
+      await api.delete(`/projects/${id}/env/${envId}`);
+      await loadEnv(revealEnv);
+    } catch (err: any) {
+      setMsg(err?.response?.data?.error || 'Failed to delete environment variable.');
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!id) return;
-    await api.patch(`/projects/${id}`, {
-      branch,
-      buildCommand,
-      startCommand,
-      outputDirectory,
-      customDomain,
-    });
-    setMsg('Configuration saved. Redeploy to apply changes.');
-    await loadProject();
-    setTimeout(() => setMsg(''), 3000);
+    try {
+      await api.patch(`/projects/${id}`, {
+        name: projectName,
+        branch,
+        rootDirectory,
+        framework,
+        packageManager,
+        installCommand,
+        buildCommand,
+        outputDirectory,
+        startCommand,
+        healthCheckPath,
+        environment,
+        customDomain,
+      });
+      setMsg('Configuration saved. Redeploy or restart to apply changes.');
+      await loadProject();
+      setTimeout(() => setMsg(''), 3000);
+    } catch (err: any) {
+      setMsg(err?.response?.data?.error || 'Failed to save configuration.');
+    }
   };
 
   if (!project) {
@@ -424,8 +458,18 @@ export function ProjectDetailPage() {
             </>
           ) : (
             <>
-              <h2 className="text-sm font-semibold text-white">Build &amp; Branch Configuration</h2>
+              <h2 className="text-sm font-semibold text-white">Build, Runtime &amp; Branch Configuration</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="editName" className="text-xs text-zinc-300">Project Name</label>
+                  <input
+                    id="editName"
+                    type="text"
+                    value={projectName}
+                    onChange={(e) => setProjectName(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                  />
+                </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="editBranch" className="text-xs text-zinc-300">Git Branch</label>
                   <input
@@ -437,12 +481,75 @@ export function ProjectDetailPage() {
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="editOut" className="text-xs text-zinc-300">Output Directory</label>
+                  <label htmlFor="editRoot" className="text-xs text-zinc-300">Root Directory</label>
                   <input
-                    id="editOut"
+                    id="editRoot"
                     type="text"
-                    value={outputDirectory}
-                    onChange={(e) => setOutputDirectory(e.target.value)}
+                    placeholder="."
+                    value={rootDirectory}
+                    onChange={(e) => setRootDirectory(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="editFramework" className="text-xs text-zinc-300">Framework / Runtime</label>
+                  <select
+                    id="editFramework"
+                    value={framework}
+                    onChange={(e) => setFramework(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                  >
+                    <option value="auto">Auto-detect</option>
+                    <option value="react-vite">React + Vite</option>
+                    <option value="nextjs">Next.js</option>
+                    <option value="express">Node / Express</option>
+                    <option value="fastapi">Python FastAPI</option>
+                    <option value="flask">Python Flask</option>
+                    <option value="django">Python Django</option>
+                    <option value="streamlit">Python Streamlit</option>
+                    <option value="gradio">Python Gradio</option>
+                    <option value="python">Python (Generic)</option>
+                    <option value="static">Static HTML</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="editPm" className="text-xs text-zinc-300">Package Manager</label>
+                  <select
+                    id="editPm"
+                    value={packageManager}
+                    onChange={(e) => setPackageManager(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                  >
+                    <option value="npm">npm</option>
+                    <option value="pnpm">pnpm</option>
+                    <option value="yarn">yarn</option>
+                    <option value="pip">pip (Python)</option>
+                    <option value="poetry">poetry (Python)</option>
+                    <option value="uv">uv (Python)</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="editEnvType" className="text-xs text-zinc-300">Environment</label>
+                  <select
+                    id="editEnvType"
+                    value={environment}
+                    onChange={(e) => setEnvironment(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white"
+                  >
+                    <option value="production">production</option>
+                    <option value="staging">staging</option>
+                    <option value="preview">preview</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <label htmlFor="editInstall" className="text-xs text-zinc-300">Install Command</label>
+                  <input
+                    id="editInstall"
+                    type="text"
+                    placeholder="npm install or pip install -r requirements.txt"
+                    value={installCommand}
+                    onChange={(e) => setInstallCommand(e.target.value)}
                     className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
@@ -451,8 +558,20 @@ export function ProjectDetailPage() {
                   <input
                     id="editBuild"
                     type="text"
+                    placeholder="npm run build (leave blank if none)"
                     value={buildCommand}
                     onChange={(e) => setBuildCommand(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="editOut" className="text-xs text-zinc-300">Output Directory</label>
+                  <input
+                    id="editOut"
+                    type="text"
+                    placeholder="dist or ."
+                    value={outputDirectory}
+                    onChange={(e) => setOutputDirectory(e.target.value)}
                     className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
@@ -461,11 +580,33 @@ export function ProjectDetailPage() {
                   <input
                     id="editStart"
                     type="text"
+                    placeholder="node index.js or streamlit run app.py --server.port $PORT"
                     value={startCommand}
                     onChange={(e) => setStartCommand(e.target.value)}
                     className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono text-white"
                   />
                 </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="editHealth" className="text-xs text-zinc-300">Health Check Path</label>
+                  <input
+                    id="editHealth"
+                    type="text"
+                    placeholder="/ or /_stcore/health"
+                    value={healthCheckPath}
+                    onChange={(e) => setHealthCheckPath(e.target.value)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono text-white"
+                  />
+                </div>
+              </div>
+              <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
+                <span>Need to edit secrets or API keys?</span>
+                <button
+                  type="button"
+                  onClick={() => setTab('env')}
+                  className="text-emerald-400 hover:underline font-medium"
+                >
+                  Manage Environment Variables ({envVars.length}) →
+                </button>
               </div>
             </>
           )}

@@ -215,11 +215,13 @@ router.patch('/:id', (req, res) => {
     'rootDirectory',
     'framework',
     'nodeVersion',
+    'pythonVersion',
     'packageManager',
     'installCommand',
     'buildCommand',
     'outputDirectory',
     'startCommand',
+    'healthCheckPath',
     'environment',
     'customDomain',
   ];
